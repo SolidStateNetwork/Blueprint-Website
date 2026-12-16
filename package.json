@@ -14,7 +14,6 @@
     "typecheck": "astro check && tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:e2e": "playwright test",
     "ui:verify": "node scripts/ui-verify.mjs",
     "verify:lexicon": "python3 -B .agents/scripts/verify-lexicon-completeness.py",
     "verify:skills": "python3 -B .agents/scripts/verify-skills-lock.py",
