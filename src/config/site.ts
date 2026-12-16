@@ -1,11 +1,19 @@
+export interface NavItem {
+  readonly label: string;
+  readonly href: string;
+}
+
 export interface SiteConfig {
   readonly brandName: string;
+  readonly brandMark: string;
   readonly tagline: string;
   readonly defaultDescription: string;
   readonly locale: "de-DE" | "en-US";
   readonly addressRegister: "Sie" | "Du";
   readonly domain: string;
   readonly contactEmail: string;
+  readonly ctaLabel: string;
+  readonly navigation: readonly NavItem[];
   readonly legal: {
     readonly companyName: string;
     readonly street: string;
@@ -18,14 +26,20 @@ export interface SiteConfig {
 }
 
 export const SITE_CONFIG: SiteConfig = {
-  brandName: "Blueprint: Website",
-  tagline: "Statische Kunden-Websites mit Design-System und Higgsfield-Asset-Pipeline.",
+  brandName: "[Firmenname]",
+  brandMark: "FN",
+  tagline: "Klare Lösungen für Ihre Kundinnen und Kunden.",
   defaultDescription:
-    "Produktionsreifes Website-Template auf Basis von Astro, React 19, Tailwind v4 und barrierefreier Qualitätssicherung.",
+    "Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.",
   locale: "de-DE",
   addressRegister: "Sie",
   domain: "https://example.com",
   contactEmail: "kontakt@example.com",
+  ctaLabel: "Kontakt aufnehmen",
+  navigation: [
+    { label: "Leistungen", href: "/#leistungen" },
+    { label: "Über uns", href: "/#ueber-uns" },
+  ],
   legal: {
     companyName: "[Firmenname eintragen]",
     street: "[Straße und Hausnummer]",
