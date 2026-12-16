@@ -1,0 +1,45 @@
+{
+  "name": "blueprint-website",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Blueprint: Website — SolidStateNetwork website factory template (Astro, React 19, Tailwind v4, Higgsfield Nano Banana 3, Playwright WCAG 2.1 AA)",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check && tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:e2e": "playwright test",
+    "ui:verify": "node scripts/ui-verify.mjs",
+    "verify:lexicon": "python3 -B .agents/scripts/verify-lexicon-completeness.py",
+    "verify:skills": "python3 -B .agents/scripts/verify-skills-lock.py",
+    "verify:all": "npm run format:check && npm run typecheck && npm run build && npm run verify:skills && npm run verify:lexicon"
+  },
+  "dependencies": {
+    "@astrojs/react": "^4.2.1",
+    "@astrojs/sitemap": "^3.3.0",
+    "@fontsource/inter": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "@tailwindcss/vite": "^4.1.4",
+    "astro": "^5.7.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@axe-core/playwright": "^4.10.1",
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "prettier": "^3.5.3",
+    "prettier-plugin-astro": "^0.14.1",
+    "typescript": "^5.8.3"
+  }
+}

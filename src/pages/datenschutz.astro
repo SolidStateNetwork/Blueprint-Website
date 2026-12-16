@@ -1,0 +1,52 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { SITE_CONFIG } from "../config/site";
+
+const { legal, contactEmail } = SITE_CONFIG;
+---
+
+<BaseLayout title="Datenschutz" description="Datenschutzhinweise gemäß DSGVO." noindex={true}>
+  <article class="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+    <h1 class="text-3xl font-bold tracking-tight text-site-ink">Datenschutzerklärung</h1>
+    <p class="mt-3 text-sm text-site-ink-muted">
+      DSGVO-Grundgerüst für statische Websites ohne Tracking-Cookies und ohne externe Font-CDNs. Vor
+      dem Go-Live juristisch prüfen und an die tatsächlichen Dienste anpassen.
+    </p>
+
+    <section class="mt-10 space-y-6 text-sm leading-relaxed text-site-ink">
+      <div>
+        <h2 class="text-base font-semibold">1. Verantwortliche Stelle</h2>
+        <p class="mt-2 text-site-ink-muted">
+          {legal.companyName}, {legal.street}, {legal.postalCodeAndCity}, {legal.country}<br />
+          E-Mail: <a href={`mailto:${contactEmail}`} class="underline">{contactEmail}</a>
+        </p>
+      </div>
+
+      <div>
+        <h2 class="text-base font-semibold">2. Hosting und Server-Logfiles</h2>
+        <p class="mt-2 text-site-ink-muted">
+          Diese Website wird als rein statische Anwendung ausgeliefert. Beim Aufruf speichert der
+          Webserver technisch notwendige Zugriffsdaten (z. B. Zeitpunkt, abgerufene Datei,
+          Statuscode) zur Sicherstellung von Betrieb und IT-Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).
+        </p>
+      </div>
+
+      <div>
+        <h2 class="text-base font-semibold">3. Schriftarten und Cookies</h2>
+        <p class="mt-2 text-site-ink-muted">
+          Alle Schriftarten sind lokal auf diesem Server eingebunden (Self-Hosting). Es findet keine
+          Verbindung zu Google Fonts oder anderen externen Schrift-CDNs statt. Im Standardzustand
+          setzt diese Website keine Analyse- oder Marketing-Cookies.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="text-base font-semibold">4. Ihre Rechte</h2>
+        <p class="mt-2 text-site-ink-muted">
+          Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der
+          Verarbeitung sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde.
+        </p>
+      </div>
+    </section>
+  </article>
+</BaseLayout>

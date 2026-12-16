@@ -1,0 +1,100 @@
+---
+import "../styles/tokens.css";
+import { SITE_CONFIG } from "../config/site";
+
+interface Props {
+  title: string;
+  description?: string;
+  noindex?: boolean;
+}
+
+const { title, description = SITE_CONFIG.defaultDescription, noindex = false } = Astro.props;
+const canonicalUrl = new URL(Astro.url.pathname, SITE_CONFIG.domain).toString();
+const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_CONFIG.brandName}`;
+---
+
+<!doctype html>
+<html lang={SITE_CONFIG.locale.slice(0, 2)}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body class="min-h-screen flex flex-col bg-site-bg text-site-ink antialiased">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-site-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-site-accent-ink"
+    >
+      Zum Hauptinhalt springen
+    </a>
+
+    <header class="border-b border-site-border bg-site-surface/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <a
+          href="/"
+          class="flex items-center gap-2.5 text-base font-semibold tracking-tight text-site-ink"
+        >
+          <span
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-site-accent font-mono text-xs font-semibold text-site-accent-ink"
+            aria-hidden="true"
+          >
+            BW
+          </span>
+          <span>{SITE_CONFIG.brandName}</span>
+        </a>
+
+        <nav
+          aria-label="Hauptnavigation"
+          class="flex items-center gap-3 sm:gap-6 text-sm font-medium"
+        >
+          <a
+            href="/#pipeline"
+            class="hidden sm:inline text-site-ink-muted hover:text-site-ink transition-colors"
+          >
+            Pipeline
+          </a>
+          <a
+            href="/#showcase"
+            class="hidden sm:inline text-site-ink-muted hover:text-site-ink transition-colors"
+          >
+            Layer-Demo
+          </a>
+          <a
+            href={`mailto:${SITE_CONFIG.contactEmail}`}
+            class="whitespace-nowrap rounded-md bg-site-accent px-3.5 py-2 text-site-accent-ink hover:opacity-90 transition-opacity"
+          >
+            Projekt anfragen
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="flex-1">
+      <slot />
+    </main>
+
+    <footer class="border-t border-site-border bg-site-surface">
+      <div
+        class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-site-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6"
+      >
+        <p>
+          &copy; {new Date().getFullYear()}
+          {SITE_CONFIG.brandName}. Self-hosted &amp; DSGVO-bereit.
+        </p>
+        <nav aria-label="Rechtliche Hinweise" class="flex items-center gap-5">
+          <a href="/impressum" class="hover:text-site-ink transition-colors">Impressum</a>
+          <a href="/datenschutz" class="hover:text-site-ink transition-colors">Datenschutz</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

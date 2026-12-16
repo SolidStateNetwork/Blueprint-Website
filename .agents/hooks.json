@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "description": "Blueprint: Website governance hooks",
+  "hooks": {
+    "preCommit": ".githooks/pre-commit",
+    "verifyAll": "npm run verify:all",
+    "uiVerify": "npm run ui:verify"
+  }
+}
