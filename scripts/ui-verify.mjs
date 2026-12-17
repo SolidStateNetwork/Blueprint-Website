@@ -205,11 +205,23 @@ async function main() {
           ...domAudit.internalPaths.filter((p) => resolveFile(p) === null),
         ];
 
-        const axeResults = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-          .analyze();
+        const axeTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+        const axeResults = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+        const allViolations = [...axeResults.violations];
+        if (route === "/") {
+          await page.evaluate(() => {
+            document.documentElement.dataset.theme = "dark";
+            for (const anim of document.getAnimations({ subtree: true })) {
+              anim.finish();
+            }
+          });
+          const darkAxe = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+          for (const v of darkAxe.violations) {
+            allViolations.push({ ...v, id: `dark:${v.id}` });
+          }
+        }
 
-        const violations = axeResults.violations.length;
+        const violations = allViolations.length;
         const linkAndAssetIssues = brokenLinks.length + brokenAssets.length;
         const imgIssueCount = domAudit.imageIssues.length;
 
@@ -227,8 +239,11 @@ async function main() {
 
         if (violations > 0) {
           console.error(`WCAG violations on ${route} (${vp.name}):`);
-          for (const v of axeResults.violations) {
+          for (const v of allViolations) {
             console.error(`  - [${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} nodes)`);
+            for (const node of v.nodes.slice(0, 5)) {
+              console.error(`      ${node.html}`);
+            }
           }
         }
         if (domAudit.overflowPx > 0) {

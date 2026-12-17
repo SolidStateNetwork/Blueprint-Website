@@ -102,3 +102,22 @@ html {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  header nav,
+  details[data-mobile-nav],
+  a[href="#main-content"],
+  button[data-copy-email],
+  button[data-consent-trigger] {
+    display: none !important;
+  }
+
+  html,
+  body,
+  section,
+  article,
+  footer {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

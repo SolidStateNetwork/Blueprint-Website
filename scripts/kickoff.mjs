@@ -147,7 +147,7 @@ async function main() {
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   pkg.name = cfg.slug;
-  pkg.description = `${cfg.name} — static Astro 5 website`;
+  pkg.description = `${cfg.name} — static Astro website`;
   writeLf("package.json", JSON.stringify(pkg, null, 2), cfg.dryRun);
 
   const astroCfg = fs
@@ -158,6 +158,13 @@ async function main() {
   writeLf(
     "public/robots.txt",
     `User-agent: *\nAllow: /\nSitemap: ${cfg.domain}/sitemap-index.xml`,
+    cfg.dryRun
+  );
+
+  const safeXmlMark = cfg.mark.replace(/[<>&"']/g, "");
+  writeLf(
+    "public/favicon.svg",
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">\n  <rect width="32" height="32" rx="8" fill="#121212" />\n  <text x="16" y="21" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#ffffff">${safeXmlMark}</text>\n</svg>`,
     cfg.dryRun
   );
 
@@ -206,7 +213,7 @@ async function main() {
 - **Project Slug:** \`${cfg.slug}\`
 - **Display Name:** ${cfg.name}
 - **Production Domain:** \`${cfg.domain}\` (\`addressRegister: "${cfg.register}"\`)
-- **Stack:** Astro 5 (\`output: "static"\`), React 19 Islands, Tailwind CSS v4 (\`@theme inline\` over \`--site-*\`), TypeScript strict, self-hosted fonts
+- **Stack:** Astro 7 (\`output: "static"\`), React 19 Islands, Tailwind CSS v4 (\`@theme inline\` over \`--site-*\`), TypeScript strict, self-hosted fonts
 - **Asset Pipeline:** Higgsfield MCP / CLI + Nano Banana 3 (\`assets/manifest.json\`)
 - **Last Verified:** ${today} (\`[BB-001]\`)`,
     cfg.dryRun

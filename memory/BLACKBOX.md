@@ -4,6 +4,12 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-007] 2026-12-17 — Astro 7 Security Upgrade, Node 24 LTS CI & Final Polish
+
+- **Security & Stack Modernization (`package.json`, `Dockerfile`, `.nvmrc`, `.github/workflows/ci.yml`):** Upgraded from Astro 5 (`5.x` CVEs incl. `GHSA-26w7-cxv4-gfx2`) to Astro 7 (`^7.5.2`), `@astrojs/react@^7.1.10`, `@astrojs/sitemap@^3.7.8`, `@astrojs/check@^0.9.12`, `@tailwindcss/vite@^4.3.5`, and `prettier-plugin-astro@^1.1.2` with `css-select`/`css-what` overrides (`0` vulnerabilities in `npm audit`), added `verify:audit` (`npm audit --audit-level=high`) to `verify:all`, and upgraded `.nvmrc`, `Dockerfile`, and GitHub Actions (`actions/*@v7`) to Node 24 LTS.
+- **Dark-Palette Contrast Gate, Favicon Sync & Print Styles (`scripts/ui-verify.mjs`, `scripts/kickoff.mjs`, `scripts/check-launch.mjs`, `src/styles/tokens.css`):** Added automatic `[data-theme="dark"]` `axe-core` WCAG 2.1 AA verification in `ui-verify.mjs`, monogram `public/favicon.svg` generation in `kickoff.mjs` (plus default-favicon detection in `check-launch.mjs`), and `@media print` cleanup rules in `tokens.css`.
+- **Multi-Editor & PR Governance (`.github/copilot-instructions.md`, `.github/pull_request_template.md`):** Added GitHub Copilot governance pointer and PR verification checklist, enforced via `verify-lexicon-completeness.mjs`.
+
 ## [BB-006] 2026-12-17 — Stage 3 Fluid Tokens, Dark/Invert Palette, Content Layer & Bilingual Hooks
 
 - **Expanded Token Contract (`src/styles/tokens.css`, `DESIGN.md`):** Added `--site-warning` status token, fluid display typography tokens (`.text-fluid-hero`, `.text-fluid-section` via `clamp()`), and a contrast-verified `.surface-invert` / `[data-theme="dark"]` token palette (`>= 4.5:1` WCAG 2.1 AA across all surface/ink/accent pairs).

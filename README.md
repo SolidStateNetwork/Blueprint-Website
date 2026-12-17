@@ -1,6 +1,6 @@
 # Blueprint: Website
 
-Production-ready GitHub template repository for building fast, DSGVO-compliant client websites with **Astro 5**, **React 19 islands**, **Tailwind CSS v4**, **self-hosted fonts**, and a credit-guarded **Higgsfield / Nano Banana 3** visual asset pipeline.
+Production-ready GitHub template repository for building fast, DSGVO-compliant client websites with **Astro 7**, **React 19 islands**, **Tailwind CSS v4**, **self-hosted fonts**, and a credit-guarded **Higgsfield / Nano Banana 3** visual asset pipeline.
 
 ## Why This Template Exists
 
@@ -39,7 +39,7 @@ Production-ready GitHub template repository for building fast, DSGVO-compliant c
 | [`docs/ENVIRONMENTS.md`](./docs/ENVIRONMENTS.md)   | Local/Cloud VM setup, Higgsfield MCP/CLI auth, and Playwright                  |
 | [`assets/manifest.json`](./assets/manifest.json)   | Reproducible log of generated Higgsfield / Nano Banana 3 assets                |
 | [`src/components/`](./src/components/)             | Primitives (`ConsentEmbed`, `ContactSection`, `FaqSection`, `MediaStage`)      |
-| [`src/content.config.ts`](./src/content.config.ts) | Astro 5 Content Layer Zod schemas (`src/data/faq.json` with `FAQPage` JSON-LD) |
+| [`src/content.config.ts`](./src/content.config.ts) | Astro 7 Content Layer Zod schemas (`src/data/faq.json` with `FAQPage` JSON-LD) |
 | [`.agents/skills/`](./.agents/skills/)             | Canonical on-demand skills pinned in [`skills-lock.json`](./skills-lock.json)  |
 | [`memory/`](./memory/)                             | `PROJECT_STATE.md`, `BLACKBOX.md` (`[BB-XXX]`), and `MILESTONES.md`            |
 | [`Dockerfile`](./Dockerfile)                       | Unprivileged Nginx container serving `dist/` on port `8080` (`/healthz`)       |

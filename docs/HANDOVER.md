@@ -36,7 +36,7 @@ This website compiles into a **100% static output** (`dist/`). It requires no da
 
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
-- **Node version:** `22` (pinned via `.nvmrc`)
+- **Node version:** `24` (pinned via `.nvmrc`)
 - **Headers & Caching:** `public/_headers` (`dist/_headers`) automatically applies baseline security headers and 1-year immutable caching on `/_astro/*` for Cloudflare Pages and Netlify.
 
 ## Option C: Docker / Reverse Proxy (Any Container Host)

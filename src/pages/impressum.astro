@@ -17,9 +17,12 @@ const { legal, contactEmail } = SITE_CONFIG;
       <div>
         <h2 class="text-base font-semibold">Angaben gemäß &sect; 5 DDG</h2>
         <p class="mt-2 text-site-ink-muted">
-          {legal.companyName}<br />
-          {legal.street}<br />
-          {legal.postalCodeAndCity}<br />
+          {legal.companyName}
+          <br />
+          {legal.street}
+          <br />
+          {legal.postalCodeAndCity}
+          <br />
           {legal.country}
         </p>
       </div>
@@ -32,8 +35,12 @@ const { legal, contactEmail } = SITE_CONFIG;
       <div>
         <h2 class="text-base font-semibold">Kontakt</h2>
         <p class="mt-2 text-site-ink-muted">
-          Telefon: {legal.phone}<br />
-          E-Mail: <a href={`mailto:${contactEmail}`} class="underline">{contactEmail}</a>
+          Telefon: {legal.phone}
+          <br />
+          E-Mail:{" "}
+          <a href={`mailto:${contactEmail}`} class="underline">
+            {contactEmail}
+          </a>
         </p>
       </div>
 
