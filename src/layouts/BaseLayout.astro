@@ -192,10 +192,7 @@ const structuredDataJson = !noindex
 
     <footer class="border-t border-site-border bg-site-surface">
       <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-site-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <p>
-          &copy; {new Date().getFullYear()}
-          {SITE_CONFIG.brandName}.
-        </p>
+        <p>&copy; {`${new Date().getFullYear()} ${SITE_CONFIG.brandName}.`}</p>
         <nav aria-label="Rechtliche Hinweise" class="flex flex-wrap items-center gap-5">
           <a
             href="/impressum"
