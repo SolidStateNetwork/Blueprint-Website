@@ -1,6 +1,6 @@
 # DESIGN.md - Visual System & Token Contract
 
-Single source of truth for visual tokens, typography, motion, and responsive breakpoints. Update this file and [`src/styles/tokens.css`](./src/styles/tokens.css) together before generating Higgsfield assets or editing layouts.
+Single source of truth for visual tokens, fluid typography, inverted/dark surfaces, motion, and responsive breakpoints. Update this file and [`src/styles/tokens.css`](./src/styles/tokens.css) together before generating Higgsfield assets or editing layouts.
 
 ## 1. Design Dial
 
@@ -10,27 +10,31 @@ Single source of truth for visual tokens, typography, motion, and responsive bre
 
 ## 2. Color Tokens (`src/styles/tokens.css`)
 
-| Token                  | Default Value | Role                                                    |
-| :--------------------- | :------------ | :------------------------------------------------------ |
-| `--site-bg`            | `#fafafa`     | Page canvas background                                  |
-| `--site-surface`       | `#ffffff`     | Primary card, header, footer surface                    |
-| `--site-surface-muted` | `#f2f2f0`     | Secondary surface and showcase frame                    |
-| `--site-ink`           | `#121212`     | Primary body and heading text                           |
-| `--site-ink-muted`     | `#52525b`     | Secondary copy and metadata (WCAG AA on light surfaces) |
-| `--site-border`        | `#e4e4e7`     | Subtle 1px dividers and card borders                    |
-| `--site-accent`        | `#0057d9`     | Primary CTA and active highlight (WCAG AA)              |
-| `--site-accent-ink`    | `#ffffff`     | High-contrast text on `--site-accent`                   |
-| `--site-accent-soft`   | `#eef5ff`     | Subtle active tint surface                              |
-| `--site-success`       | `#15803d`     | Positive status and form confirmation (WCAG AA)         |
-| `--site-danger`        | `#b91c1c`     | Validation error and alert feedback (WCAG AA)           |
+| Token                  | Light Default | Inverted / Dark (`.surface-invert` / `[data-theme="dark"]`) | Role                                            |
+| :--------------------- | :------------ | :---------------------------------------------------------- | :---------------------------------------------- |
+| `--site-bg`            | `#fafafa`     | `#111113`                                                   | Page or section canvas background               |
+| `--site-surface`       | `#ffffff`     | `#18181b`                                                   | Primary card, header, footer surface            |
+| `--site-surface-muted` | `#f2f2f0`     | `#222226`                                                   | Secondary surface and showcase frame            |
+| `--site-ink`           | `#121212`     | `#f4f4f5`                                                   | Primary body and heading text                   |
+| `--site-ink-muted`     | `#52525b`     | `#a1a1aa`                                                   | Secondary copy and metadata (WCAG AA >= 4.5:1)  |
+| `--site-border`        | `#e4e4e7`     | `#2e2e34`                                                   | Subtle 1px dividers and card borders            |
+| `--site-accent`        | `#0057d9`     | `#60a5fa`                                                   | Primary CTA and active highlight (WCAG AA)      |
+| `--site-accent-ink`    | `#ffffff`     | `#09090b`                                                   | High-contrast text on `--site-accent`           |
+| `--site-accent-soft`   | `#eef5ff`     | `#172554`                                                   | Subtle active tint surface                      |
+| `--site-success`       | `#15803d`     | `#4ade80`                                                   | Positive status and form confirmation (WCAG AA) |
+| `--site-warning`       | `#b45309`     | `#fbbf24`                                                   | Advisory notice and warning feedback (WCAG AA)  |
+| `--site-danger`        | `#b91c1c`     | `#f87171`                                                   | Validation error and alert feedback (WCAG AA)   |
 
-> **Nano Banana 3 Rule:** Always pass exact HEX codes from this table into Higgsfield image prompts so generated visuals blend seamlessly into the page background.
+> **Nano Banana 3 Rule:** Always pass exact HEX codes from the target section's surface polarity (Light or `.surface-invert`) into Higgsfield prompts so visuals blend seamlessly.
 
-## 3. Typography (100% Self-Hosted)
+## 3. Typography & Fluid Display Scale (100% Self-Hosted)
 
 - **UI / Display:** `Inter` (`@fontsource/inter`, weights `400`, `500`, `600`, `700`)
 - **Technical / Labels:** `JetBrains Mono` (`@fontsource/jetbrains-mono`, weights `400`, `500`)
-- **Zero External Font CDNs:** Replace packages via `@fontsource/*` or local `public/fonts/*.woff2` when a client specifies custom brand fonts.
+- **Fluid Display Classes (`tokens.css`):**
+  - `.text-fluid-hero` (`--site-text-hero: clamp(2rem, 1.35rem + 2.8vw, 3.5rem)`, line-height `1.12`)
+  - `.text-fluid-section` (`--site-text-section: clamp(1.5rem, 1.25rem + 1.1vw, 2.125rem)`, line-height `1.2`)
+- **Zero External Font CDNs:** Replace packages via `@fontsource/*` / `@fontsource-variable/*` or local `public/fonts/*.woff2` when a client specifies custom brand fonts.
 
 ## 4. Breakpoints & Verification Viewports
 

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "ablauf",
+    "question": "Wie läuft die Zusammenarbeit typischerweise ab?",
+    "answer": "[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte von der Anfrage bis zum Ergebnis.",
+    "order": 1,
+    "locale": "de-DE"
+  },
+  {
+    "id": "zeitrahmen",
+    "question": "Mit welchem Zeitrahmen sollten wir planen?",
+    "answer": "[Antwort vor Go-Live anpassen] Nennen Sie hier realistische Durchlaufzeiten oder Reaktionszeiten für Ihre Kundinnen und Kunden.",
+    "order": 2,
+    "locale": "de-DE"
+  }
+]

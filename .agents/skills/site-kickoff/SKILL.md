@@ -36,8 +36,10 @@ npm run kickoff -- --name "Client Name" --domain "https://client.tld" --register
 
 Then refine the remaining fields in `src/config/site.ts` (`tagline`, `defaultDescription`, optional `ogImage`, `ctaLabel`, `navigation` kept at `<= 5` items plus primary CTA, and full `legal` address/VAT details).
 
-## 4. Bespoke Section Architecture & Launch Readiness
+## 4. Bespoke Section Architecture, Content Layer & Optional Bilingual (`DE`/`EN`) Setup
 
 - Structure pages around the client's real value proposition, proof, process, and conversion action instead of keeping generic placeholder cards.
+- Store structured, repeatable entries (such as FAQs, services, or case studies) in typed Astro 5 Content Collections (`src/content.config.ts`, e.g. `src/data/faq.json`).
+- When a client requests a bilingual `DE` + `EN` site, place English routes under `src/pages/en/` and pass `locale="en-US"` plus `alternates={[{ hrefLang: "de", href: "/" }, { hrefLang: "en", href: "/en" }]}` to `BaseLayout.astro` (and `locale="en-US"` to `FaqSection.astro`).
 - Populate the shotlist in `docs/BRIEF.md` with the locked brand HEX codes and request explicit credit approval before generating assets (load `higgsfield-web-assets`).
 - Before production handover, run `npm run check:launch` alongside `npm run verify:all` and `npm run ui:verify` to guarantee zero unreplaced `[...]` placeholders or `example.com` references remain.

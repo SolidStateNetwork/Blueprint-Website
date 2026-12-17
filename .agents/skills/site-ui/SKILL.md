@@ -7,9 +7,10 @@ description: Authoritative UI, design-token, anti-AI-slop layout, responsive mob
 
 Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, sections, tokens, menus, forms, or motion. Rule precedence: `AGENTS.md` > `DESIGN.md` > `site-ui`.
 
-## 1. Token-Driven Tailwind CSS v4 (`--site-*`)
+## 1. Token-Driven Tailwind CSS v4 (`--site-*` & `.surface-invert`)
 
-- Express all colors, surfaces, borders, radii, focus rings, and font stacks through `--site-*` custom properties in `src/styles/tokens.css` mapped via `@theme inline` (`bg-site-bg`, `bg-site-surface`, `bg-site-surface-muted`, `text-site-ink`, `text-site-ink-muted`, `border-site-border`, `bg-site-accent`, `text-site-accent-ink`, `bg-site-accent-soft`).
+- Express all colors, surfaces, borders, status colors (`--site-success`, `--site-warning`, `--site-danger`), radii, focus rings, fluid display headings (`.text-fluid-hero`, `.text-fluid-section`), and font stacks through `--site-*` custom properties in `src/styles/tokens.css` mapped via `@theme inline`.
+- For high-contrast dark hero or CTA bands (or full dark themes), apply `.surface-invert` or `data-theme="dark"` so every `bg-site-*`, `text-site-*`, and `border-site-*` utility resolves to its WCAG 2.1 AA-verified dark token automatically.
 - Never scatter raw `#hex`, `rgb()`, or `oklch()` literals across `.astro` or `.tsx` components; promote reusable semantic values into `src/styles/tokens.css` and `DESIGN.md`.
 
 ## 2. Anti-AI-Slop Visual Discipline
@@ -25,6 +26,7 @@ Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, 
 - Reuse the token-driven primitives in `src/components/` instead of reinventing ad-hoc markup:
   - `ConsentEmbed.astro`: Cookie-free 2-click DSGVO consent frame for third-party iframes (maps, booking widgets, videos). Never place raw external `<iframe src="...">` tags directly on a page.
   - `ContactSection.astro`: Accessible contact section with `Sie`/`Du` copy, one-click email copy fallback, and optional provider-neutral form submission via `SITE_CONFIG.formEndpoint`.
+  - `FaqSection.astro`: Zero-JS `<details>`/`<summary>` FAQ accordion backed by Astro 5 Content Layer (`src/content.config.ts` + `src/data/faq.json`) with automatic `FAQPage` Schema.org JSON-LD.
   - `MediaStage.astro`: CLS-safe wrapper for `astro:assets` images, multi-layer transparent cutouts, and looping videos with mandatory `prefers-reduced-motion` poster fallback.
 - Use React 19 `.tsx` islands (`client:visible` preferred; `client:load` only above the fold) strictly where rich client state is required (calculators, configurators, filterable views, or interactive showcases).
 
