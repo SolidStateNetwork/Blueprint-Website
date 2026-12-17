@@ -13,6 +13,7 @@ export interface SiteConfig {
   readonly domain: string;
   readonly ogImage?: string;
   readonly contactEmail: string;
+  readonly formEndpoint?: string;
   readonly ctaLabel: string;
   readonly navigation: readonly NavItem[];
   readonly legal: {
@@ -40,6 +41,7 @@ export const SITE_CONFIG: SiteConfig = {
   navigation: [
     { label: "Leistungen", href: "/#leistungen" },
     { label: "Über uns", href: "/#ueber-uns" },
+    { label: "Kontakt", href: "/#kontakt" },
   ],
   legal: {
     companyName: "[Firmenname eintragen]",

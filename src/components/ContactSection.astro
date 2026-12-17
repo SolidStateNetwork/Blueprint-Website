@@ -1,0 +1,269 @@
+---
+import { SITE_CONFIG } from "../config/site";
+
+interface Props {
+  /** Section anchor ID (default: "kontakt"). */
+  id?: string;
+  /** Optional form POST endpoint override (defaults to SITE_CONFIG.formEndpoint). */
+  endpoint?: string;
+}
+
+const { id = "kontakt", endpoint = SITE_CONFIG.formEndpoint } = Astro.props;
+const isInformal = SITE_CONFIG.addressRegister === "Du";
+const hasConfiguredPhone =
+  Boolean(SITE_CONFIG.legal.phone) && !SITE_CONFIG.legal.phone.trim().startsWith("[");
+const cleanTelHref = hasConfiguredPhone
+  ? `tel:${SITE_CONFIG.legal.phone.replace(/[^\d+]/g, "")}`
+  : undefined;
+
+const copy = isInformal
+  ? {
+      heading: "Kontakt",
+      lead: "Schreib uns direkt per E-Mail oder nutze die schnelle Kopierfunktion.",
+      leadWithForm:
+        "Sende uns dein Anliegen über das Formular oder kontaktiere uns direkt per E-Mail.",
+      nameLabel: "Dein Name",
+      emailLabel: "Deine E-Mail-Adresse",
+      messageLabel: "Deine Nachricht",
+      privacyLabel: "Ich habe die",
+      privacySuffix: "gelesen und stimme der Verarbeitung meiner Anfrage zu.",
+      submitLabel: "Nachricht senden",
+      sendingLabel: "Wird gesendet …",
+      successMessage: "Vielen Dank! Deine Nachricht wurde erfolgreich übermittelt.",
+      errorMessage:
+        "Die Übermittlung ist fehlgeschlagen. Bitte nutze direkt die angegebene E-Mail-Adresse.",
+      copiedMessage: "E-Mail-Adresse in die Zwischenablage kopiert.",
+      copyFailedMessage: "Kopieren nicht möglich – bitte Adresse manuell markieren.",
+    }
+  : {
+      heading: "Kontakt",
+      lead: "Schreiben Sie uns direkt per E-Mail oder kopieren Sie die Adresse mit einem Klick.",
+      leadWithForm:
+        "Senden Sie uns Ihr Anliegen über das Formular oder kontaktieren Sie uns direkt per E-Mail.",
+      nameLabel: "Ihr Name",
+      emailLabel: "Ihre E-Mail-Adresse",
+      messageLabel: "Ihre Nachricht",
+      privacyLabel: "Ich habe die",
+      privacySuffix: "gelesen und stimme der Verarbeitung meiner Anfrage zu.",
+      submitLabel: "Nachricht senden",
+      sendingLabel: "Wird gesendet …",
+      successMessage: "Vielen Dank! Ihre Nachricht wurde erfolgreich übermittelt.",
+      errorMessage:
+        "Die Übermittlung ist fehlgeschlagen. Bitte nutzen Sie direkt die angegebene E-Mail-Adresse.",
+      copiedMessage: "E-Mail-Adresse in die Zwischenablage kopiert.",
+      copyFailedMessage: "Kopieren nicht möglich – bitte Adresse manuell markieren.",
+    };
+---
+
+<section id={id} class="border-t border-site-border bg-site-surface py-14 sm:py-16">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6">
+    <div class:list={["grid grid-cols-1 gap-10", endpoint && "lg:grid-cols-12"]}>
+      <div class:list={[endpoint ? "lg:col-span-5" : "max-w-2xl"]}>
+        <h2 class="text-2xl font-bold tracking-tight text-site-ink">{copy.heading}</h2>
+        <p class="mt-3 text-sm leading-relaxed text-site-ink-muted sm:text-base">
+          {endpoint ? copy.leadWithForm : copy.lead}
+        </p>
+
+        <div class="mt-6 rounded-xl border border-site-border bg-site-bg p-5">
+          <p class="font-mono text-xs font-medium uppercase tracking-wider text-site-ink-muted">
+            E-Mail
+          </p>
+          <p class="mt-1 break-all text-base font-semibold text-site-ink">
+            {SITE_CONFIG.contactEmail}
+          </p>
+
+          {
+            cleanTelHref && (
+              <div class="mt-4 border-t border-site-border pt-4">
+                <p class="font-mono text-xs font-medium uppercase tracking-wider text-site-ink-muted">
+                  Telefon
+                </p>
+                <a
+                  href={cleanTelHref}
+                  class="mt-1 inline-flex min-h-11 items-center text-base font-semibold text-site-ink underline hover:text-site-accent transition-colors"
+                >
+                  {SITE_CONFIG.legal.phone}
+                </a>
+              </div>
+            )
+          }
+
+          <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <a
+              href={`mailto:${SITE_CONFIG.contactEmail}`}
+              class="inline-flex min-h-11 items-center justify-center rounded-md bg-site-accent px-4 py-2.5 text-sm font-semibold text-site-accent-ink hover:opacity-90 transition-opacity"
+            >
+              E-Mail schreiben
+            </a>
+            <button
+              type="button"
+              data-copy-email={SITE_CONFIG.contactEmail}
+              data-copied-msg={copy.copiedMessage}
+              data-copy-failed-msg={copy.copyFailedMessage}
+              class="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-site-border bg-site-surface px-4 py-2.5 text-sm font-semibold text-site-ink hover:bg-site-surface-muted transition-colors"
+            >
+              E-Mail kopieren
+            </button>
+          </div>
+          <p
+            data-copy-status
+            role="status"
+            aria-live="polite"
+            class="mt-2 min-h-5 text-xs font-medium text-site-success"
+          >
+          </p>
+        </div>
+      </div>
+
+      {
+        endpoint && (
+          <form
+            method="POST"
+            action={endpoint}
+            data-contact-form
+            data-sending-label={copy.sendingLabel}
+            data-submit-label={copy.submitLabel}
+            data-success-msg={copy.successMessage}
+            data-error-msg={copy.errorMessage}
+            class=" space-y-5 rounded-xl border border-site-border bg-site-bg p-6 lg:col-span-7"
+          >
+            <div class="hidden" aria-hidden="true">
+              <label>
+                Website
+                <input type="text" name="website_url" tabindex="-1" autocomplete="off" />
+              </label>
+            </div>
+
+            <div>
+              <label for={`${id}-name`} class="block text-sm font-medium text-site-ink">
+                {copy.nameLabel}
+              </label>
+              <input
+                id={`${id}-name`}
+                name="name"
+                type="text"
+                required
+                autocomplete="name"
+                class="mt-1.5 block min-h-11 w-full rounded-md border border-site-border bg-site-surface px-3.5 py-2 text-sm text-site-ink"
+              />
+            </div>
+
+            <div>
+              <label for={`${id}-email`} class="block text-sm font-medium text-site-ink">
+                {copy.emailLabel}
+              </label>
+              <input
+                id={`${id}-email`}
+                name="email"
+                type="email"
+                required
+                autocomplete="email"
+                class="mt-1.5 block min-h-11 w-full rounded-md border border-site-border bg-site-surface px-3.5 py-2 text-sm text-site-ink"
+              />
+            </div>
+
+            <div>
+              <label for={`${id}-message`} class="block text-sm font-medium text-site-ink">
+                {copy.messageLabel}
+              </label>
+              <textarea
+                id={`${id}-message`}
+                name="message"
+                rows="4"
+                required
+                class="mt-1.5 block w-full rounded-md border border-site-border bg-site-surface px-3.5 py-2.5 text-sm text-site-ink"
+              />
+            </div>
+
+            <label class="flex min-h-11 cursor-pointer items-start gap-3 text-xs leading-relaxed text-site-ink-muted sm:text-sm">
+              <input
+                type="checkbox"
+                name="privacy_accepted"
+                value="true"
+                required
+                class="mt-1 h-4 w-4 shrink-0 rounded border-site-border accent-site-accent"
+              />
+              <span>
+                {copy.privacyLabel}{" "}
+                <a href="/datenschutz" class="underline hover:text-site-ink">
+                  Datenschutzerklärung
+                </a>{" "}
+                {copy.privacySuffix}
+              </span>
+            </label>
+
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="submit"
+                class="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md bg-site-accent px-5 py-2.5 text-sm font-semibold text-site-accent-ink hover:opacity-90 transition-opacity"
+              >
+                {copy.submitLabel}
+              </button>
+              <p data-form-status role="status" aria-live="polite" class="text-sm font-medium" />
+            </div>
+          </form>
+        )
+      }
+    </div>
+  </div>
+</section>
+
+<script>
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-copy-email]")) {
+    btn.addEventListener("click", async () => {
+      const email = btn.dataset.copyEmail ?? "";
+      const statusEl = btn.closest("div")?.parentElement?.querySelector("[data-copy-status]");
+      try {
+        await navigator.clipboard.writeText(email);
+        if (statusEl) {
+          statusEl.className = "mt-2 min-h-5 text-xs font-medium text-site-success";
+          statusEl.textContent = btn.dataset.copiedMsg ?? "";
+        }
+      } catch {
+        if (statusEl) {
+          statusEl.className = "mt-2 min-h-5 text-xs font-medium text-site-danger";
+          statusEl.textContent = btn.dataset.copyFailedMsg ?? "";
+        }
+      }
+    });
+  }
+
+  for (const form of document.querySelectorAll<HTMLFormElement>("[data-contact-form]")) {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      if (String(data.get("website_url") ?? "").trim() !== "") return;
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const statusEl = form.querySelector<HTMLElement>("[data-form-status]");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = form.dataset.sendingLabel ?? "…";
+      }
+
+      try {
+        const res = await fetch(form.action, {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          body: data,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        form.reset();
+        if (statusEl) {
+          statusEl.className = "text-sm font-medium text-site-success";
+          statusEl.textContent = form.dataset.successMsg ?? "";
+        }
+      } catch {
+        if (statusEl) {
+          statusEl.className = "text-sm font-medium text-site-danger";
+          statusEl.textContent = form.dataset.errorMsg ?? "";
+        }
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = form.dataset.submitLabel ?? "";
+        }
+      }
+    });
+  }
+</script>

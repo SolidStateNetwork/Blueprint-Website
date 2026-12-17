@@ -21,6 +21,8 @@ Single source of truth for visual tokens, typography, motion, and responsive bre
 | `--site-accent`        | `#0057d9`     | Primary CTA and active highlight (WCAG AA)              |
 | `--site-accent-ink`    | `#ffffff`     | High-contrast text on `--site-accent`                   |
 | `--site-accent-soft`   | `#eef5ff`     | Subtle active tint surface                              |
+| `--site-success`       | `#15803d`     | Positive status and form confirmation (WCAG AA)         |
+| `--site-danger`        | `#b91c1c`     | Validation error and alert feedback (WCAG AA)           |
 
 > **Nano Banana 3 Rule:** Always pass exact HEX codes from this table into Higgsfield image prompts so generated visuals blend seamlessly into the page background.
 

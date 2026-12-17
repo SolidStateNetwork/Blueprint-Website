@@ -4,6 +4,12 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-005] 2026-12-17 — Stage 2 DSGVO Primitives, Contact Module & Manifest Provenance Gate
+
+- **Cookie-Free 2-Click Consent Embed (`src/components/ConsentEmbed.astro`):** Added a zero-preload external iframe wrapper (maps, booking widgets, videos) with `Sie`/`Du`-aware DSGVO notice and explicit click activation so third-party embeds require zero cookie banners and trigger zero external requests on initial page load.
+- **Provider-Neutral Contact Module (`src/components/ContactSection.astro`):** Added an accessible contact section wired into `src/pages/index.astro` (`#kontakt`) and `SITE_CONFIG` (`formEndpoint?: string`), combining direct contact + one-click clipboard copy fallback with an optional honeypot-protected form (`Sie`/`Du` copy, semantic `--site-success` / `--site-danger` status tokens in `src/styles/tokens.css` & `DESIGN.md`).
+- **Higgsfield Media Stage & Manifest Provenance Audit (`src/components/MediaStage.astro`, `.agents/scripts/verify-lexicon-completeness.mjs`):** Added a CLS-safe media primitive supporting `astro:assets` `<Picture />`, stacked transparent Nano Banana 3 cutout layers, and `prefers-reduced-motion` video poster fallbacks, paired with strict `assets/manifest.json` schema, `outputPath` file-existence, and `totalCreditsSpent` sum validation.
+
 ## [BB-004] 2026-12-17 — Stage 1 QA Firewall, One-Command Kickoff & Hosting Parity
 
 - **Auto-Discovery & Runtime DSGVO Firewall (`scripts/ui-verify.mjs`):** Upgraded `ui-verify.mjs` to auto-discover all built `.html` routes in `dist/`, block any external HTTP(S) request outside `127.0.0.1`, verify internal links/anchors and local subresource status codes, and enforce `alt` attributes + explicit dimensions on `<img>` elements.

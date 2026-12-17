@@ -19,10 +19,14 @@ Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, 
 - **Zero Fabricated Proof:** Never invent fake metrics, star ratings, client logos, or testimonials. Use verified client facts from `docs/BRIEF.md` or explicit bracketed placeholders (`[...]`) caught by `npm run check:launch`.
 - **Clean Code Hygiene:** Keep modules `< 500` lines, `0` TypeScript `any` types, and avoid decorative ASCII banner comments.
 
-## 3. Static First, React 19 Islands Only for Interactivity
+## 3. Static First, Built-In Primitives & React 19 Islands
 
 - Keep static sections, legal pages, and navigation chrome in `.astro` components (`0 KB` client JS).
-- Use React 19 `.tsx` islands (`client:visible` preferred; `client:load` only above the fold) strictly where client state is required (calculators, configurators, filterable views, or interactive multi-layer showcases).
+- Reuse the token-driven primitives in `src/components/` instead of reinventing ad-hoc markup:
+  - `ConsentEmbed.astro`: Cookie-free 2-click DSGVO consent frame for third-party iframes (maps, booking widgets, videos). Never place raw external `<iframe src="...">` tags directly on a page.
+  - `ContactSection.astro`: Accessible contact section with `Sie`/`Du` copy, one-click email copy fallback, and optional provider-neutral form submission via `SITE_CONFIG.formEndpoint`.
+  - `MediaStage.astro`: CLS-safe wrapper for `astro:assets` images, multi-layer transparent cutouts, and looping videos with mandatory `prefers-reduced-motion` poster fallback.
+- Use React 19 `.tsx` islands (`client:visible` preferred; `client:load` only above the fold) strictly where rich client state is required (calculators, configurators, filterable views, or interactive showcases).
 
 ## 4. DSGVO Self-Hosting, Responsive Mobile (`390px`) & WCAG 2.1 AA
 

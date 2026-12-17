@@ -38,6 +38,7 @@ Production-ready GitHub template repository for building fast, DSGVO-compliant c
 | [`docs/HANDOVER.md`](./docs/HANDOVER.md)         | Deployment guide for shared hosting, static cloud, and Docker/Traefik         |
 | [`docs/ENVIRONMENTS.md`](./docs/ENVIRONMENTS.md) | Local/Cloud VM setup, Higgsfield MCP/CLI auth, and Playwright                 |
 | [`assets/manifest.json`](./assets/manifest.json) | Reproducible log of generated Higgsfield / Nano Banana 3 assets               |
+| [`src/components/`](./src/components/)           | Token-driven primitives (`ConsentEmbed`, `ContactSection`, `MediaStage`)      |
 | [`.agents/skills/`](./.agents/skills/)           | Canonical on-demand skills pinned in [`skills-lock.json`](./skills-lock.json) |
 | [`memory/`](./memory/)                           | `PROJECT_STATE.md`, `BLACKBOX.md` (`[BB-XXX]`), and `MILESTONES.md`           |
 | [`Dockerfile`](./Dockerfile)                     | Unprivileged Nginx container serving `dist/` on port `8080` (`/healthz`)      |
