@@ -17,6 +17,7 @@ const TARGET_FILES = [
   "astro.config.mjs",
   "public/robots.txt",
   "src/config/site.ts",
+  "src/data/faq.json",
   "src/pages/index.astro",
   "src/pages/impressum.astro",
   "src/pages/datenschutz.astro",
@@ -25,8 +26,8 @@ const TARGET_FILES = [
 const PLACEHOLDER_PATTERNS = [
   { re: /\bexample\.com\b/i, reason: "Contains placeholder domain/email 'example.com'" },
   {
-    re: /\[(?:Firmenname|Straße|PLZ|Vertretungsberechtigte|Telefonnummer|USt-IdNr)[^\]]*\]/,
-    reason: "Contains unreplaced bracketed company/legal placeholder '[...]'",
+    re: /\[(?:Firmenname|Straße|PLZ|Vertretungsberechtigte|Telefonnummer|USt-IdNr|Antwort)[^\]]*\]/,
+    reason: "Contains unreplaced bracketed company/legal/content placeholder '[...]'",
   },
   {
     re: /Ersetzen Sie diesen Einleitungstext|Bitte alle Platzhalter vor dem Go-Live|Vor dem Go-Live juristisch prüfen/,

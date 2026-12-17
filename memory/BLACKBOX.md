@@ -4,6 +4,12 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-006] 2026-12-17 — Stage 3 Fluid Tokens, Dark/Invert Palette, Content Layer & Bilingual Hooks
+
+- **Expanded Token Contract (`src/styles/tokens.css`, `DESIGN.md`):** Added `--site-warning` status token, fluid display typography tokens (`.text-fluid-hero`, `.text-fluid-section` via `clamp()`), and a contrast-verified `.surface-invert` / `[data-theme="dark"]` token palette (`>= 4.5:1` WCAG 2.1 AA across all surface/ink/accent pairs).
+- **Astro 5 Content Layer & FAQ Primitive (`src/content.config.ts`, `src/data/faq.json`, `src/components/FaqSection.astro`):** Added a Zod-validated `faq` Content Collection and zero-JS accessible `<details>`/`<summary>` `FaqSection.astro` component emitting `FAQPage` Schema.org JSON-LD, protected against unreplaced starter answers via `scripts/check-launch.mjs`.
+- **Optional Bilingual (`DE`/`EN`) SEO Hooks (`src/layouts/BaseLayout.astro`):** Added per-page `locale` (`<html lang>` + JSON-LD `inLanguage`) and `alternates` (`<link rel="alternate" hreflang="...">`) support for clean multi-language static builds.
+
 ## [BB-005] 2026-12-17 — Stage 2 DSGVO Primitives, Contact Module & Manifest Provenance Gate
 
 - **Cookie-Free 2-Click Consent Embed (`src/components/ConsentEmbed.astro`):** Added a zero-preload external iframe wrapper (maps, booking widgets, videos) with `Sie`/`Du`-aware DSGVO notice and explicit click activation so third-party embeds require zero cookie banners and trigger zero external requests on initial page load.

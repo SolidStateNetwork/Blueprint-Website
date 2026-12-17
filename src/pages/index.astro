@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import ContactSection from "../components/ContactSection.astro";
+import FaqSection from "../components/FaqSection.astro";
 import { SITE_CONFIG } from "../config/site";
 
 const highlights = [
@@ -28,7 +29,7 @@ const highlights = [
       <p class="font-mono text-xs font-medium uppercase tracking-widest text-site-accent">
         {SITE_CONFIG.brandName}
       </p>
-      <h1 class="mt-4 text-3xl font-bold tracking-tight text-site-ink sm:text-5xl">
+      <h1 class="text-fluid-hero mt-4 font-bold tracking-tight text-site-ink">
         {SITE_CONFIG.tagline}
       </h1>
       <p class="mt-5 text-base leading-relaxed text-site-ink-muted sm:mt-6 sm:text-lg">
@@ -54,7 +55,7 @@ const highlights = [
 
   <section id="leistungen" class="border-t border-site-border bg-site-surface py-14 sm:py-16">
     <div class="mx-auto max-w-6xl px-4 sm:px-6">
-      <h2 class="text-2xl font-bold tracking-tight text-site-ink">Leistungen</h2>
+      <h2 class="text-fluid-section font-bold tracking-tight text-site-ink">Leistungen</h2>
       <div class="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
         {
           highlights.map((item) => (
@@ -72,7 +73,7 @@ const highlights = [
   <section id="ueber-uns" class="border-t border-site-border py-14 sm:py-16">
     <div class="mx-auto max-w-6xl px-4 sm:px-6">
       <div class="max-w-2xl">
-        <h2 class="text-2xl font-bold tracking-tight text-site-ink">Über uns</h2>
+        <h2 class="text-fluid-section font-bold tracking-tight text-site-ink">Über uns</h2>
         <p class="mt-3 text-sm leading-relaxed text-site-ink-muted sm:text-base">
           Platzhalterbereich für Unternehmensprofil, Referenzen oder eine interaktive React-19-Insel
           (unter <code>src/components/</code>).
@@ -80,6 +81,8 @@ const highlights = [
       </div>
     </div>
   </section>
+
+  <FaqSection />
 
   <ContactSection />
 </BaseLayout>

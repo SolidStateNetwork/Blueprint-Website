@@ -18,13 +18,36 @@
   --site-accent-ink: #ffffff;
   --site-accent-soft: #eef5ff;
   --site-success: #15803d;
+  --site-warning: #b45309;
   --site-danger: #b91c1c;
   --site-focus: #0057d9;
   --site-radius-sm: 0.375rem;
   --site-radius-md: 0.75rem;
   --site-radius-lg: 1.25rem;
+  --site-text-hero: clamp(2rem, 1.35rem + 2.8vw, 3.5rem);
+  --site-text-section: clamp(1.5rem, 1.25rem + 1.1vw, 2.125rem);
   --site-font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --site-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* Contrast-verified inverted section / dark theme token set (WCAG 2.1 AA >= 4.5:1) */
+.surface-invert,
+[data-theme="dark"] {
+  --site-bg: #111113;
+  --site-surface: #18181b;
+  --site-surface-muted: #222226;
+  --site-ink: #f4f4f5;
+  --site-ink-muted: #a1a1aa;
+  --site-border: #2e2e34;
+  --site-accent: #60a5fa;
+  --site-accent-ink: #09090b;
+  --site-accent-soft: #172554;
+  --site-success: #4ade80;
+  --site-warning: #fbbf24;
+  --site-danger: #f87171;
+  --site-focus: #60a5fa;
+  background-color: var(--site-bg);
+  color: var(--site-ink);
 }
 
 @theme inline {
@@ -38,6 +61,7 @@
   --color-site-accent-ink: var(--site-accent-ink);
   --color-site-accent-soft: var(--site-accent-soft);
   --color-site-success: var(--site-success);
+  --color-site-warning: var(--site-warning);
   --color-site-danger: var(--site-danger);
   --font-sans: var(--site-font-sans);
   --font-mono: var(--site-font-mono);
@@ -48,6 +72,16 @@ html {
   color: var(--site-ink);
   font-family: var(--site-font-sans);
   scroll-behavior: smooth;
+}
+
+.text-fluid-hero {
+  font-size: var(--site-text-hero);
+  line-height: 1.12;
+}
+
+.text-fluid-section {
+  font-size: var(--site-text-section);
+  line-height: 1.2;
 }
 
 :focus-visible {

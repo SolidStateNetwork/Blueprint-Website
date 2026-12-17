@@ -2,10 +2,17 @@
 import "../styles/tokens.css";
 import { SITE_CONFIG } from "../config/site";
 
+export interface AlternateLink {
+  readonly hrefLang: string;
+  readonly href: string;
+}
+
 interface Props {
   title: string;
   description?: string;
   ogImage?: string;
+  locale?: "de-DE" | "en-US";
+  alternates?: readonly AlternateLink[];
   noindex?: boolean;
 }
 
@@ -13,6 +20,8 @@ const {
   title,
   description = SITE_CONFIG.defaultDescription,
   ogImage = SITE_CONFIG.ogImage,
+  locale = SITE_CONFIG.locale,
+  alternates = [],
   noindex = false,
 } = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname, SITE_CONFIG.domain).toString();
@@ -35,7 +44,7 @@ const structuredDataJson = !noindex
           url: SITE_CONFIG.domain,
           name: SITE_CONFIG.brandName,
           description: SITE_CONFIG.defaultDescription,
-          inLanguage: SITE_CONFIG.locale,
+          inLanguage: locale,
           publisher: { "@id": `${SITE_CONFIG.domain}/#organization` },
         },
       ],
@@ -44,13 +53,22 @@ const structuredDataJson = !noindex
 ---
 
 <!doctype html>
-<html lang={SITE_CONFIG.locale.slice(0, 2)}>
+<html lang={locale.slice(0, 2)}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonicalUrl} />
+    {
+      alternates.map((alt) => (
+        <link
+          rel="alternate"
+          hreflang={alt.hrefLang}
+          href={new URL(alt.href, SITE_CONFIG.domain).toString()}
+        />
+      ))
+    }
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
     <meta property="og:type" content="website" />
