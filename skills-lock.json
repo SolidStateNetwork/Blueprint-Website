@@ -1,9 +1,9 @@
 {
   "version": 1,
   "skills": {
-    "higgsfield-web-assets": "7454dbaa4edac381abfa561553fcf20b105bee6ae18604c023ca03c6b6913cdb",
+    "higgsfield-web-assets": "801da9cb21cd676a233407411aac7f8510181fdc0f9cb8ed5c9a2feb435514b7",
     "site-copy-de": "f2a11901a5b030b147e88b1d4758c296c84e35f9427c936855c43ca09cfb850f",
     "site-kickoff": "90fca1d8067ef60e5443e3cb8cc049efccee2c8d31a4b0d0253730c27c52fb3e",
-    "site-ui": "f6465b18f90482d9b643d2871225c208dc148d5a5f832e799d603e9416f0f944"
+    "site-ui": "afa35392930fcd8ab37c2d715aacf79150ca7b7c93cb56290b875e54fd8898d9"
   }
 }

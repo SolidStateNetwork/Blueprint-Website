@@ -1,0 +1,161 @@
+---
+import { Picture } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+export interface MediaLayer {
+  /** Transparent PNG/WEBP layer path under public/media/ or imported ImageMetadata. */
+  readonly src: ImageMetadata | string;
+  /** Accessible description for the primary subject layer; omit or "" for decorative depth layers. */
+  readonly alt?: string;
+  /** Optional Tailwind positioning/z-index utility classes. */
+  readonly class?: string;
+}
+
+interface Props {
+  /** Primary image source (astro:assets import or public/media/ path). */
+  src?: ImageMetadata | string;
+  /** Accessible description of the visual stage. */
+  alt: string;
+  /** Intrinsic width in pixels (prevents cumulative layout shift). */
+  width: number;
+  /** Intrinsic height in pixels (prevents cumulative layout shift). */
+  height: number;
+  /** Set true strictly for the single primary above-the-fold LCP hero visual. */
+  priority?: boolean;
+  /** Optional multi-layer transparent Nano Banana 3 cutouts stacked inside the stage. */
+  layers?: readonly MediaLayer[];
+  /** Optional looping video asset path; automatically falls back to posterSrc under reduced motion. */
+  videoSrc?: string;
+  /** Static poster image displayed while video loads and whenever prefers-reduced-motion is active. */
+  posterSrc?: string;
+  /** Optional container utility classes. */
+  class?: string;
+}
+
+const {
+  src,
+  alt,
+  width,
+  height,
+  priority = false,
+  layers = [],
+  videoSrc,
+  posterSrc,
+  class: className,
+} = Astro.props;
+
+const loadingAttr = priority ? "eager" : "lazy";
+const decodingAttr = priority ? "sync" : "async";
+const fetchPriorityAttr = priority ? "high" : undefined;
+---
+
+<figure
+  class:list={[
+    "relative overflow-hidden rounded-xl border border-site-border bg-site-surface-muted",
+    className,
+  ]}
+  style={`aspect-ratio: ${width} / ${height};`}
+>
+  {
+    videoSrc ? (
+      <>
+        <video
+          src={videoSrc}
+          poster={posterSrc}
+          width={width}
+          height={height}
+          autoplay
+          muted
+          loop
+          playsinline
+          preload="metadata"
+          aria-label={alt}
+          data-reduced-motion-video
+          class:list={["h-full w-full object-cover", posterSrc && "motion-reduce:hidden"]}
+        />
+        {posterSrc && (
+          <img
+            src={posterSrc}
+            alt={alt}
+            width={width}
+            height={height}
+            loading={loadingAttr}
+            decoding={decodingAttr}
+            fetchpriority={fetchPriorityAttr}
+            class="hidden h-full w-full object-cover motion-reduce:block"
+          />
+        )}
+      </>
+    ) : layers.length > 0 ? (
+      <div class="relative h-full w-full">
+        {layers.map((layer, index) => {
+          const layerAlt = layer.alt ?? (index === 0 ? alt : "");
+          const isDecorative = layerAlt === "";
+          return typeof layer.src === "string" ? (
+            <img
+              src={layer.src}
+              alt={layerAlt}
+              aria-hidden={isDecorative ? "true" : undefined}
+              width={width}
+              height={height}
+              loading={loadingAttr}
+              decoding={decodingAttr}
+              fetchpriority={index === 0 ? fetchPriorityAttr : undefined}
+              class:list={["absolute inset-0 h-full w-full object-contain", layer.class]}
+            />
+          ) : (
+            <Picture
+              src={layer.src}
+              formats={["avif", "webp"]}
+              alt={layerAlt}
+              aria-hidden={isDecorative ? "true" : undefined}
+              width={width}
+              height={height}
+              loading={loadingAttr}
+              decoding={decodingAttr}
+              fetchpriority={index === 0 ? fetchPriorityAttr : undefined}
+              class:list={["absolute inset-0 h-full w-full object-contain", layer.class]}
+            />
+          );
+        })}
+      </div>
+    ) : (
+      src &&
+      (typeof src === "string" ? (
+        <img
+          src={src}
+          alt={alt}
+          width={width}
+          height={height}
+          loading={loadingAttr}
+          decoding={decodingAttr}
+          fetchpriority={fetchPriorityAttr}
+          class="h-full w-full object-cover"
+        />
+      ) : (
+        <Picture
+          src={src}
+          formats={["avif", "webp"]}
+          alt={alt}
+          width={width}
+          height={height}
+          loading={loadingAttr}
+          decoding={decodingAttr}
+          fetchpriority={fetchPriorityAttr}
+          class="h-full w-full object-cover"
+        />
+      ))
+    )
+  }
+</figure>
+
+<script>
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const video of document.querySelectorAll<HTMLVideoElement>(
+      "video[data-reduced-motion-video]"
+    )) {
+      video.pause();
+      video.removeAttribute("autoplay");
+    }
+  }
+</script>

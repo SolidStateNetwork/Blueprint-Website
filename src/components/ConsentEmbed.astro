@@ -1,0 +1,101 @@
+---
+import { SITE_CONFIG } from "../config/site";
+
+interface Props {
+  /** External iframe URL loaded strictly after explicit user click (never on initial load). */
+  src: string;
+  /** Accessible title applied to the dynamically created iframe. */
+  title: string;
+  /** Human-readable provider name shown in the DSGVO notice (e.g. "OpenStreetMap", "Cal.com", "YouTube"). */
+  providerName: string;
+  /** Frame aspect ratio preset. */
+  aspectRatio?: "16/9" | "4/3" | "1/1" | "21/9";
+  /** Link to privacy policy route. */
+  privacyHref?: string;
+  /** Optional iframe allow permissions string. */
+  allow?: string;
+}
+
+const {
+  src,
+  title,
+  providerName,
+  aspectRatio = "16/9",
+  privacyHref = "/datenschutz",
+  allow = "fullscreen",
+} = Astro.props;
+
+const isInformal = SITE_CONFIG.addressRegister === "Du";
+const noticeCopy = isInformal
+  ? `Beim Laden dieses externen Inhalts von ${providerName} werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer`
+  : `Beim Laden dieses externen Inhalts von ${providerName} werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer`;
+
+const aspectClassMap: Record<NonNullable<Props["aspectRatio"]>, string> = {
+  "16/9": "aspect-video",
+  "4/3": "aspect-[4/3]",
+  "1/1": "aspect-square",
+  "21/9": "aspect-[21/9]",
+};
+---
+
+<div
+  class:list={[
+    "relative w-full overflow-hidden rounded-xl border border-site-border bg-site-surface-muted",
+    aspectClassMap[aspectRatio],
+  ]}
+  data-consent-embed
+  data-embed-src={src}
+  data-embed-title={title}
+  data-embed-allow={allow}
+>
+  <div class="flex h-full w-full flex-col items-center justify-center p-6 text-center sm:p-10">
+    <p class="font-mono text-xs font-semibold uppercase tracking-widest text-site-accent">
+      {providerName}
+    </p>
+    <p class="mt-2 text-base font-semibold text-site-ink">{title}</p>
+    <p class="mt-2 max-w-md text-xs leading-relaxed text-site-ink-muted sm:text-sm">
+      {noticeCopy}{" "}
+      <a href={privacyHref} class="underline hover:text-site-ink transition-colors">
+        Datenschutzerklärung
+      </a>.
+    </p>
+    <button
+      type="button"
+      data-consent-trigger
+      class="mt-5 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md bg-site-accent px-5 py-2.5 text-sm font-semibold text-site-accent-ink hover:opacity-90 transition-opacity"
+    >
+      Inhalt von {providerName} laden
+    </button>
+  </div>
+</div>
+
+<script>
+  function initConsentEmbeds() {
+    const containers = document.querySelectorAll<HTMLElement>("[data-consent-embed]");
+    for (const container of containers) {
+      if (container.dataset.consentBound === "true") continue;
+      container.dataset.consentBound = "true";
+
+      const trigger = container.querySelector<HTMLButtonElement>("[data-consent-trigger]");
+      trigger?.addEventListener("click", () => {
+        const embedSrc = container.dataset.embedSrc;
+        if (!embedSrc) return;
+
+        const iframe = document.createElement("iframe");
+        iframe.src = embedSrc;
+        iframe.title = container.dataset.embedTitle ?? "Externer Inhalt";
+        iframe.allow = container.dataset.embedAllow ?? "fullscreen";
+        iframe.loading = "lazy";
+        iframe.referrerPolicy = "strict-origin-when-cross-origin";
+        iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups");
+        iframe.className = "h-full w-full border-0";
+        iframe.tabIndex = 0;
+
+        container.replaceChildren(iframe);
+        iframe.focus();
+      });
+    }
+  }
+
+  initConsentEmbeds();
+</script>

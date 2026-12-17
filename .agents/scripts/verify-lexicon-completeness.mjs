@@ -43,6 +43,9 @@ const REQUIRED_FILES = [
   "scripts/kickoff.mjs",
   "scripts/ui-verify.mjs",
   "scripts/check-launch.mjs",
+  "src/components/ConsentEmbed.astro",
+  "src/components/ContactSection.astro",
+  "src/components/MediaStage.astro",
   "src/config/site.ts",
   "src/layouts/BaseLayout.astro",
   "src/pages/index.astro",
@@ -113,6 +116,88 @@ function isTextFile(filePath) {
   return TEXT_EXTS.has(ext) || TEXT_BASENAMES.has(path.basename(filePath));
 }
 
+function validateAssetManifest(manifestPath, errors) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch (err) {
+    errors.push(`Invalid JSON in assets/manifest.json: ${err.message}`);
+    return;
+  }
+
+  if (typeof data?.project !== "string" || !data.project.trim()) {
+    errors.push("assets/manifest.json must declare a non-empty 'project' string.");
+  }
+  if (typeof data?.provider !== "string" || !data.provider.trim()) {
+    errors.push("assets/manifest.json must declare a non-empty 'provider' string.");
+  }
+  if (
+    typeof data?.totalCreditsSpent !== "number" ||
+    !Number.isFinite(data.totalCreditsSpent) ||
+    data.totalCreditsSpent < 0
+  ) {
+    errors.push("assets/manifest.json 'totalCreditsSpent' must be a finite number >= 0.");
+  }
+  if (!Array.isArray(data?.assets)) {
+    errors.push("assets/manifest.json must contain an 'assets' array.");
+    return;
+  }
+
+  const requiredStrings = [
+    "id",
+    "slot",
+    "model",
+    "prompt",
+    "format",
+    "resolution",
+    "outputPath",
+    "createdAt",
+  ];
+  const seenIds = new Set();
+  let creditSum = 0;
+
+  data.assets.forEach((item, idx) => {
+    const label = `assets/manifest.json assets[${idx}]`;
+    for (const key of requiredStrings) {
+      if (typeof item?.[key] !== "string" || !item[key].trim()) {
+        errors.push(`${label} is missing non-empty string '${key}'.`);
+      }
+    }
+    if (typeof item?.id === "string") {
+      if (seenIds.has(item.id)) errors.push(`${label} has duplicate id '${item.id}'.`);
+      seenIds.add(item.id);
+    }
+    if (!Array.isArray(item?.references) || !item.references.every((r) => typeof r === "string")) {
+      errors.push(`${label} 'references' must be an array of strings.`);
+    }
+    if (typeof item?.credits !== "number" || !Number.isFinite(item.credits) || item.credits < 0) {
+      errors.push(`${label} 'credits' must be a finite number >= 0.`);
+    } else {
+      creditSum += item.credits;
+    }
+    if (typeof item?.outputPath === "string" && item.outputPath.trim()) {
+      const outPosix = item.outputPath.replace(/\\/g, "/");
+      if (
+        outPosix.includes("..") ||
+        !(outPosix.startsWith("src/assets/") || outPosix.startsWith("public/"))
+      ) {
+        errors.push(`${label} 'outputPath' must reside inside 'src/assets/' or 'public/'.`);
+      } else if (!fs.existsSync(path.join(ROOT, outPosix))) {
+        errors.push(`${label} 'outputPath' file does not exist on disk: ${outPosix}`);
+      }
+    }
+  });
+
+  if (
+    typeof data?.totalCreditsSpent === "number" &&
+    Math.abs(data.totalCreditsSpent - creditSum) > 1e-6
+  ) {
+    errors.push(
+      `assets/manifest.json 'totalCreditsSpent' (${data.totalCreditsSpent}) does not match summed asset credits (${creditSum}).`
+    );
+  }
+}
+
 function main() {
   const errors = [];
 
@@ -125,14 +210,7 @@ function main() {
 
   const manifestPath = path.join(ROOT, "assets", "manifest.json");
   if (fs.existsSync(manifestPath)) {
-    try {
-      const data = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-      if (!Array.isArray(data?.assets)) {
-        errors.push("assets/manifest.json must contain an 'assets' array.");
-      }
-    } catch (err) {
-      errors.push(`Invalid JSON in assets/manifest.json: ${err.message}`);
-    }
+    validateAssetManifest(manifestPath, errors);
   }
 
   const blackboxPath = path.join(ROOT, "memory", "BLACKBOX.md");
