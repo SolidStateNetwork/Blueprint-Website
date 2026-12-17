@@ -4,6 +4,12 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-003] 2026-12-17 — Pure-Node Governance, Device-Agnostic Hygiene & Skill Hardening
+
+- **Pure Node.js Verification:** Replaced Python-dependent `.agents/scripts/*.py` verifiers with zero-dependency Node.js `.mjs` scripts (`verify-skills-lock.mjs` with directory-wide Merkle SHA-256 hashing + `24 KB`/frontmatter checks, `verify-lexicon-completeness.mjs` with LF, budget, DSGVO, secret, and workstation-path checks) and removed Python setup from `.github/workflows/ci.yml`. Added opt-in `scripts/check-launch.mjs` (`npm run check:launch`) to detect unreplaced `[...]` and `example.com` placeholders prior to client go-live.
+- **Device-Agnostic Hygiene & Web Polish:** Removed device-specific notes from `docs/ENVIRONMENTS.md`; added `.dockerignore`, `.editorconfig`, `.nvmrc`, and `.agents/environment.json`; hardened `docker/nginx.conf` (`server_tokens off`, `absolute_redirect off`, `charset utf-8`); added optional `ogImage` + generic Schema.org JSON-LD (`Organization` + `WebSite`) and mobile `<details>` anchor/Escape auto-close in `src/layouts/BaseLayout.astro`; enforced `min-h-11` (`44px`) touch target on `src/pages/404.astro`.
+- **Self-Contained Template Skills:** Deepened `site-ui`, `site-copy-de`, and `higgsfield-web-assets` with anti-AI-slop, mobile/WCAG, and Astro LCP rules, and added `site-kickoff` to guide custom brand onboarding on newly cloned repositories.
+
 ## [BB-002] 2026-12-16 — Template Cleanup & Mobile Support/QA Hardening
 
 - **Scope:** Removed template meta-demo clutter (`LayerShowcase.tsx`, template meta-copy in `index.astro`, unused `test:e2e` script) and upgraded mobile support and verification.

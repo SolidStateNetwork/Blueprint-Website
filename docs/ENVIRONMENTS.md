@@ -1,10 +1,10 @@
 # Environments & Tooling (`docs/ENVIRONMENTS.md`)
 
-## 1. Local & Cloud VM Prerequisites
+## 1. Prerequisites (100% Node.js, Cross-Platform)
 
-- **Node.js:** `>= 22.12` (`npm ci`)
-- **Python:** `3.12+` (stdlib only for verification scripts; `python3` on Linux/macOS/Cloud VM, `python` on Windows)
-- **Git Hooks:** Activate the versioned secret shield once per clone:
+- **Node.js:** `>= 22.12` (`.nvmrc` pins `22`; run `npm ci`)
+- **Zero Extra Runtimes:** All build, governance, skill-lock, and launch checks run in pure Node.js across Windows, macOS, Linux, and CI.
+- **Git Hooks:** Activate the versioned secret shield once per clone (configured automatically in supported agent environments via `.agents/environment.json`):
   ```bash
   git config core.hooksPath .githooks
   ```
@@ -13,9 +13,9 @@
 
 Never store Higgsfield API keys or session tokens inside this repository.
 
-- **MCP Clients (Antigravity / Claude Desktop / claude.ai):**
+- **MCP Clients:**
   Connect the official remote MCP server `https://mcp.higgsfield.ai/mcp` via OAuth connector in client settings.
-- **CLI Workflow (Local Workstation / Claude Code):**
+- **CLI Workflow:**
   ```bash
   npm install -g @higgsfield/cli
   higgsfield auth login
@@ -24,13 +24,14 @@ Never store Higgsfield API keys or session tokens inside this repository.
 
 ## 3. Playwright & WCAG Verification
 
-- **Linux / macOS / Windows / Cloud VM / CI:**
-  Install Chromium once if not already cached:
-  ```bash
-  npx playwright install chromium
-  ```
-  Then run:
-  ```bash
-  npm run ui:verify
-  ```
-- **Termux (Android):** Never install Playwright directly inside Termux; delegate browser checks to an Ubuntu `proot-distro` environment or run them in GitHub Actions CI.
+Install headless Chromium once per environment if not already cached:
+
+```bash
+npx playwright install chromium
+```
+
+Run the responsive (`1440px` + `390px`) and `axe-core` WCAG 2.1 AA verification suite after `npm run build`:
+
+```bash
+npm run ui:verify
+```

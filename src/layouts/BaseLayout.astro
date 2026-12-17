@@ -5,12 +5,42 @@ import { SITE_CONFIG } from "../config/site";
 interface Props {
   title: string;
   description?: string;
+  ogImage?: string;
   noindex?: boolean;
 }
 
-const { title, description = SITE_CONFIG.defaultDescription, noindex = false } = Astro.props;
+const {
+  title,
+  description = SITE_CONFIG.defaultDescription,
+  ogImage = SITE_CONFIG.ogImage,
+  noindex = false,
+} = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname, SITE_CONFIG.domain).toString();
+const ogImageUrl = ogImage ? new URL(ogImage, SITE_CONFIG.domain).toString() : undefined;
 const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_CONFIG.brandName}`;
+const structuredDataJson = !noindex
+  ? JSON.stringify({
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": `${SITE_CONFIG.domain}/#organization`,
+          name: SITE_CONFIG.brandName,
+          url: SITE_CONFIG.domain,
+          email: SITE_CONFIG.contactEmail,
+        },
+        {
+          "@type": "WebSite",
+          "@id": `${SITE_CONFIG.domain}/#website`,
+          url: SITE_CONFIG.domain,
+          name: SITE_CONFIG.brandName,
+          description: SITE_CONFIG.defaultDescription,
+          inLanguage: SITE_CONFIG.locale,
+          publisher: { "@id": `${SITE_CONFIG.domain}/#organization` },
+        },
+      ],
+    }).replace(/</g, "\\u003c")
+  : undefined;
 ---
 
 <!doctype html>
@@ -27,7 +57,14 @@ const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_C
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalUrl} />
-    <meta name="twitter:card" content="summary_large_image" />
+    {ogImageUrl && <meta property="og:image" content={ogImageUrl} />}
+    <meta name="twitter:card" content={ogImageUrl ? "summary_large_image" : "summary"} />
+    {ogImageUrl && <meta name="twitter:image" content={ogImageUrl} />}
+    {
+      structuredDataJson && (
+        <script is:inline type="application/ld+json" set:html={structuredDataJson} />
+      )
+    }
   </head>
   <body class="min-h-screen flex flex-col bg-site-bg text-site-ink antialiased">
     <a
@@ -74,7 +111,7 @@ const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_C
           </a>
         </nav>
 
-        <details class="group relative md:hidden">
+        <details class="group relative md:hidden" data-mobile-nav>
           <summary
             aria-label="Menü öffnen"
             class="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-md border border-site-border bg-site-surface text-site-ink hover:bg-site-surface-muted transition-colors [&::-webkit-details-marker]:hidden"
@@ -167,5 +204,22 @@ const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_C
         </nav>
       </div>
     </footer>
+
+    <script is:inline>
+      const mobileNav = document.querySelector("details[data-mobile-nav]");
+      if (mobileNav instanceof HTMLDetailsElement) {
+        mobileNav.addEventListener("click", (event) => {
+          if (event.target instanceof Element && event.target.closest("a")) {
+            mobileNav.open = false;
+          }
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && mobileNav.open) {
+            mobileNav.open = false;
+            mobileNav.querySelector("summary")?.focus();
+          }
+        });
+      }
+    </script>
   </body>
 </html>

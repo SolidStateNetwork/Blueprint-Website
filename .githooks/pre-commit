@@ -20,7 +20,7 @@ while IFS= read -r file; do
 done <<< "$staged_files"
 
 # Block high-confidence secret patterns in staged diffs (exclude hook/verifier regex definitions)
-if git diff --cached --unified=0 -- . ':!.githooks/pre-commit' ':!.agents/scripts/verify-lexicon-completeness.py' | grep -E '^\+.*(ghp_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|HIGGSFIELD_API_KEY=.+)' >/dev/null; then
+if git diff --cached --unified=0 -- . ':!.githooks/pre-commit' ':!.agents/scripts/verify-lexicon-completeness.mjs' | grep -E '^\+.*(ghp_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|HIGGSFIELD_API_KEY=.+)' >/dev/null; then
   echo "BLOCKED: Potential secret detected in staged changes. Redact before committing." >&2
   exit 1
 fi
