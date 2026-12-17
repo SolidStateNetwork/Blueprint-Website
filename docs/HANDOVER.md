@@ -10,16 +10,36 @@ This website compiles into a **100% static output** (`dist/`). It requires no da
    npm run build
    ```
 2. Upload the **contents** of `dist/` into the webroot (`public_html/`, `htdocs/`, or domain root) via SFTP/FTP.
-3. Point the web server's `404` error document to `/404.html`.
-4. Verify HTTPS is active and test `/`, `/impressum`, `/datenschutz`, and `/404`.
+3. Place the following `.htaccess` file in the webroot (Apache 2.4+) for custom `404` routing, security headers, and immutable `/_astro/` asset caching:
+   ```apache
+   ErrorDocument 404 /404.html
+   Options -Indexes
+
+   <Files "_headers">
+     Require all denied
+   </Files>
+
+   <IfModule mod_headers.c>
+     Header always set X-Content-Type-Options "nosniff"
+     Header always set X-Frame-Options "SAMEORIGIN"
+     Header always set Referrer-Policy "strict-origin-when-cross-origin"
+     Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+
+     <FilesMatch "\.(?:css|js|woff2|avif|webp|png|jpg|jpeg|svg)$">
+       Header set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#^/_astro/#"
+     </FilesMatch>
+   </IfModule>
+   ```
+4. Verify HTTPS is active and test `/`, `/impressum`, `/datenschutz`, and a non-existent URL (`/404-test`).
 
 ## Option B: Static Cloud Hosting (Cloudflare Pages, Netlify, Vercel)
 
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
-- **Node version:** `22`
+- **Node version:** `22` (pinned via `.nvmrc`)
+- **Headers & Caching:** `public/_headers` (`dist/_headers`) automatically applies baseline security headers and 1-year immutable caching on `/_astro/*` for Cloudflare Pages and Netlify.
 
-## Option C: Docker / Traefik (SolidStateNetwork VPS or Client Docker Host)
+## Option C: Docker / Reverse Proxy (Any Container Host)
 
 Build and run the included hardened, unprivileged Nginx container (`port 8080`, healthcheck at `/healthz`):
 

@@ -28,11 +28,13 @@ Every site built from this template must establish its own visual identity rathe
 
 ## 3. Single-Source Configuration Sync
 
-Update project metadata consistently across all canonical entry points:
+Bootstrap project metadata, local git hooks, and clean `[BB-001]` project memory in one command:
 
-- `src/config/site.ts`: `brandName`, `brandMark`, `tagline`, `defaultDescription`, `locale`, `addressRegister`, `domain`, optional `ogImage`, `contactEmail`, `ctaLabel`, `navigation` (keep header navigation focused at `<= 5` items plus the primary CTA), and `legal`.
-- `astro.config.mjs`: Set `site` to the production `https://` origin.
-- `public/robots.txt`: Point `Sitemap:` to `<production-origin>/sitemap-index.xml`.
+```bash
+npm run kickoff -- --name "Client Name" --domain "https://client.tld" --register Sie
+```
+
+Then refine the remaining fields in `src/config/site.ts` (`tagline`, `defaultDescription`, optional `ogImage`, `ctaLabel`, `navigation` kept at `<= 5` items plus primary CTA, and full `legal` address/VAT details).
 
 ## 4. Bespoke Section Architecture & Launch Readiness
 
