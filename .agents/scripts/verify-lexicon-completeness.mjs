@@ -31,6 +31,8 @@ const REQUIRED_FILES = [
   ".agents/scripts/verify-lexicon-completeness.mjs",
   ".agents/scripts/verify-skills-lock.mjs",
   ".githooks/pre-commit",
+  ".github/copilot-instructions.md",
+  ".github/pull_request_template.md",
   "docs/BRIEF.md",
   "docs/HANDOVER.md",
   "docs/ENVIRONMENTS.md",

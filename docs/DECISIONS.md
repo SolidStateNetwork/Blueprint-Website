@@ -1,11 +1,11 @@
 # Architecture Decision Records (`docs/DECISIONS.md`)
 
-## ADR-001: Static Astro 5 + React 19 Islands over Pure SPA
+## ADR-001: Static Astro + React 19 Islands over Pure SPA
 
-- **Date:** 2026-12-16
+- **Date:** 2026-12-16 (updated 2026-12-17 to Astro 7)
 - **Status:** Accepted
-- **Context:** Client websites built from this template must support both SolidStateNetwork Docker/Traefik hosting and client self-hosting (shared webspace, Cloudflare Pages, client Docker) while achieving strong SEO and fast LCP for rich visual assets.
-- **Decision:** Use Astro 5 with `output: "static"` for HTML generation and sitemap/image tooling, paired with React 19 islands (`client:visible` / `client:load`) only where interactive UI or layered showcases are needed.
+- **Context:** Client websites built from this template must support both container/reverse-proxy hosting and client self-hosting (shared webspace, static cloud, client Docker) while achieving strong SEO and fast LCP for rich visual assets.
+- **Decision:** Use Astro 7 with `output: "static"` for HTML generation, Content Layer validation, and sitemap/image tooling, paired with React 19 islands (`client:visible` / `client:load`) only where interactive UI or layered showcases are needed.
 - **Consequences:** `dist/` works on any static host without SPA rewrite workarounds; interactive widgets stay familiar to React 19 workflows.
 
 ## ADR-002: Tailwind CSS v4 Bound to Semantic `--site-*` Tokens

@@ -56,97 +56,95 @@ const fetchPriorityAttr = priority ? "high" : undefined;
   ]}
   style={`aspect-ratio: ${width} / ${height};`}
 >
-  {
-    videoSrc ? (
-      <>
-        <video
-          src={videoSrc}
-          poster={posterSrc}
+  {videoSrc ? (
+    <>
+      <video
+        src={videoSrc}
+        poster={posterSrc}
+        width={width}
+        height={height}
+        autoplay
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        aria-label={alt}
+        data-reduced-motion-video
+        class:list={["h-full w-full object-cover", posterSrc && "motion-reduce:hidden"]}
+      />
+      {posterSrc && (
+        <img
+          src={posterSrc}
+          alt={alt}
           width={width}
           height={height}
-          autoplay
-          muted
-          loop
-          playsinline
-          preload="metadata"
-          aria-label={alt}
-          data-reduced-motion-video
-          class:list={["h-full w-full object-cover", posterSrc && "motion-reduce:hidden"]}
+          loading={loadingAttr}
+          decoding={decodingAttr}
+          fetchpriority={fetchPriorityAttr}
+          class="hidden h-full w-full object-cover motion-reduce:block"
         />
-        {posterSrc && (
+      )}
+    </>
+  ) : layers.length > 0 ? (
+    <div class="relative h-full w-full">
+      {layers.map((layer, index) => {
+        const layerAlt = layer.alt ?? (index === 0 ? alt : "");
+        const isDecorative = layerAlt === "";
+        return typeof layer.src === "string" ? (
           <img
-            src={posterSrc}
-            alt={alt}
+            src={layer.src}
+            alt={layerAlt}
+            aria-hidden={isDecorative ? "true" : undefined}
             width={width}
             height={height}
             loading={loadingAttr}
             decoding={decodingAttr}
-            fetchpriority={fetchPriorityAttr}
-            class="hidden h-full w-full object-cover motion-reduce:block"
+            fetchpriority={index === 0 ? fetchPriorityAttr : undefined}
+            class:list={["absolute inset-0 h-full w-full object-contain", layer.class]}
           />
-        )}
-      </>
-    ) : layers.length > 0 ? (
-      <div class="relative h-full w-full">
-        {layers.map((layer, index) => {
-          const layerAlt = layer.alt ?? (index === 0 ? alt : "");
-          const isDecorative = layerAlt === "";
-          return typeof layer.src === "string" ? (
-            <img
-              src={layer.src}
-              alt={layerAlt}
-              aria-hidden={isDecorative ? "true" : undefined}
-              width={width}
-              height={height}
-              loading={loadingAttr}
-              decoding={decodingAttr}
-              fetchpriority={index === 0 ? fetchPriorityAttr : undefined}
-              class:list={["absolute inset-0 h-full w-full object-contain", layer.class]}
-            />
-          ) : (
-            <Picture
-              src={layer.src}
-              formats={["avif", "webp"]}
-              alt={layerAlt}
-              aria-hidden={isDecorative ? "true" : undefined}
-              width={width}
-              height={height}
-              loading={loadingAttr}
-              decoding={decodingAttr}
-              fetchpriority={index === 0 ? fetchPriorityAttr : undefined}
-              class:list={["absolute inset-0 h-full w-full object-contain", layer.class]}
-            />
-          );
-        })}
-      </div>
+        ) : (
+          <Picture
+            src={layer.src}
+            formats={["avif", "webp"]}
+            alt={layerAlt}
+            aria-hidden={isDecorative ? "true" : undefined}
+            width={width}
+            height={height}
+            loading={loadingAttr}
+            decoding={decodingAttr}
+            fetchpriority={index === 0 ? fetchPriorityAttr : undefined}
+            class:list={["absolute inset-0 h-full w-full object-contain", layer.class]}
+          />
+        );
+      })}
+    </div>
+  ) : (
+    src &&
+    (typeof src === "string" ? (
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={loadingAttr}
+        decoding={decodingAttr}
+        fetchpriority={fetchPriorityAttr}
+        class="h-full w-full object-cover"
+      />
     ) : (
-      src &&
-      (typeof src === "string" ? (
-        <img
-          src={src}
-          alt={alt}
-          width={width}
-          height={height}
-          loading={loadingAttr}
-          decoding={decodingAttr}
-          fetchpriority={fetchPriorityAttr}
-          class="h-full w-full object-cover"
-        />
-      ) : (
-        <Picture
-          src={src}
-          formats={["avif", "webp"]}
-          alt={alt}
-          width={width}
-          height={height}
-          loading={loadingAttr}
-          decoding={decodingAttr}
-          fetchpriority={fetchPriorityAttr}
-          class="h-full w-full object-cover"
-        />
-      ))
-    )
-  }
+      <Picture
+        src={src}
+        formats={["avif", "webp"]}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={loadingAttr}
+        decoding={decodingAttr}
+        fetchpriority={fetchPriorityAttr}
+        class="h-full w-full object-cover"
+      />
+    ))
+  )}
 </figure>
 
 <script>

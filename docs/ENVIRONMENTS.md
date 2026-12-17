@@ -2,7 +2,7 @@
 
 ## 1. Prerequisites (100% Node.js, Cross-Platform)
 
-- **Node.js:** `>= 22.12` (`.nvmrc` pins `22`; run `npm ci`)
+- **Node.js:** `>= 22.23.4` (`.nvmrc` and CI pin Node `24` LTS; run `npm ci`)
 - **Zero Extra Runtimes:** All build, governance, skill-lock, and launch checks run in pure Node.js across Windows, macOS, Linux, and CI.
 - **Git Hooks:** Activate the versioned secret shield once per clone (configured automatically in supported agent environments via `.agents/environment.json`):
   ```bash

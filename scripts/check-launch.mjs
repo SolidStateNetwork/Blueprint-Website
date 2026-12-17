@@ -3,7 +3,7 @@
  * Opt-in pre-launch readiness check (`npm run check:launch`).
  * Not run in template CI (where neutral placeholders are expected); run this in
  * a cloned project before deploying to production to ensure all template
- * placeholders and example.com references have been replaced.
+ * placeholders, starter instructions, and default icons have been replaced.
  */
 
 import fs from "node:fs";
@@ -15,6 +15,7 @@ const ROOT = path.resolve(__dirname, "..");
 
 const TARGET_FILES = [
   "astro.config.mjs",
+  "public/favicon.svg",
   "public/robots.txt",
   "src/config/site.ts",
   "src/data/faq.json",
@@ -32,6 +33,11 @@ const PLACEHOLDER_PATTERNS = [
   {
     re: /Ersetzen Sie diesen Einleitungstext|Bitte alle Platzhalter vor dem Go-Live|Vor dem Go-Live juristisch prüfen/,
     reason: "Contains template starter instruction copy meant to be replaced before launch",
+  },
+  {
+    re: /blueprint-template-default-favicon/,
+    reason:
+      "Contains unreplaced default template favicon (run `npm run kickoff` or replace public/favicon.svg)",
   },
 ];
 

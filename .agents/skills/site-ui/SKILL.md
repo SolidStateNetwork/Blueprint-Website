@@ -26,7 +26,7 @@ Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, 
 - Reuse the token-driven primitives in `src/components/` instead of reinventing ad-hoc markup:
   - `ConsentEmbed.astro`: Cookie-free 2-click DSGVO consent frame for third-party iframes (maps, booking widgets, videos). Never place raw external `<iframe src="...">` tags directly on a page.
   - `ContactSection.astro`: Accessible contact section with `Sie`/`Du` copy, one-click email copy fallback, and optional provider-neutral form submission via `SITE_CONFIG.formEndpoint`.
-  - `FaqSection.astro`: Zero-JS `<details>`/`<summary>` FAQ accordion backed by Astro 5 Content Layer (`src/content.config.ts` + `src/data/faq.json`) with automatic `FAQPage` Schema.org JSON-LD.
+  - `FaqSection.astro`: Zero-JS `<details>`/`<summary>` FAQ accordion backed by Astro Content Layer (`src/content.config.ts` + `src/data/faq.json`) with automatic `FAQPage` Schema.org JSON-LD.
   - `MediaStage.astro`: CLS-safe wrapper for `astro:assets` images, multi-layer transparent cutouts, and looping videos with mandatory `prefers-reduced-motion` poster fallback.
 - Use React 19 `.tsx` islands (`client:visible` preferred; `client:load` only above the fold) strictly where rich client state is required (calculators, configurators, filterable views, or interactive showcases).
 
@@ -39,4 +39,4 @@ Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, 
 
 ## 5. Mandatory Verification
 
-Run `npm run verify:all` and `npm run ui:verify` (auto-discovering every built HTML route in `dist/` and verifying `1440px` desktop + `390px` `isMobile`/`hasTouch` screenshots, `0px` horizontal overflow, viewport meta, `0` external requests, internal link/asset integrity, image `alt`/dimension hygiene, `0` `pageerror` exceptions, and `0` `axe-core` WCAG 2.1 AA violations).
+Run `npm run verify:all` and `npm run ui:verify` (auto-discovering every built HTML route in `dist/` and verifying `1440px` desktop + `390px` `isMobile`/`hasTouch` screenshots, `0px` horizontal overflow, viewport meta, `0` external requests, internal link/asset integrity, image `alt`/dimension hygiene, `0` `pageerror` exceptions, and `0` light + dark `axe-core` WCAG 2.1 AA violations).

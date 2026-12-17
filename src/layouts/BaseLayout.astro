@@ -60,15 +60,13 @@ const structuredDataJson = !noindex
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonicalUrl} />
-    {
-      alternates.map((alt) => (
-        <link
-          rel="alternate"
-          hreflang={alt.hrefLang}
-          href={new URL(alt.href, SITE_CONFIG.domain).toString()}
-        />
-      ))
-    }
+    {alternates.map((alt) => (
+      <link
+        rel="alternate"
+        hreflang={alt.hrefLang}
+        href={new URL(alt.href, SITE_CONFIG.domain).toString()}
+      />
+    ))}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
     <meta property="og:type" content="website" />
@@ -78,11 +76,9 @@ const structuredDataJson = !noindex
     {ogImageUrl && <meta property="og:image" content={ogImageUrl} />}
     <meta name="twitter:card" content={ogImageUrl ? "summary_large_image" : "summary"} />
     {ogImageUrl && <meta name="twitter:image" content={ogImageUrl} />}
-    {
-      structuredDataJson && (
-        <script is:inline type="application/ld+json" set:html={structuredDataJson} />
-      )
-    }
+    {structuredDataJson && (
+      <script is:inline type="application/ld+json" set:html={structuredDataJson} />
+    )}
   </head>
   <body class="min-h-screen flex flex-col bg-site-bg text-site-ink antialiased">
     <a
@@ -111,16 +107,14 @@ const structuredDataJson = !noindex
           aria-label="Hauptnavigation"
           class="hidden md:flex items-center gap-6 text-sm font-medium"
         >
-          {
-            SITE_CONFIG.navigation.map((item) => (
-              <a
-                href={item.href}
-                class="inline-flex min-h-11 items-center text-site-ink-muted hover:text-site-ink transition-colors"
-              >
-                {item.label}
-              </a>
-            ))
-          }
+          {SITE_CONFIG.navigation.map((item) => (
+            <a
+              href={item.href}
+              class="inline-flex min-h-11 items-center text-site-ink-muted hover:text-site-ink transition-colors"
+            >
+              {item.label}
+            </a>
+          ))}
           <a
             href={`mailto:${SITE_CONFIG.contactEmail}`}
             class="inline-flex min-h-11 items-center whitespace-nowrap rounded-md bg-site-accent px-4 py-2 text-site-accent-ink hover:opacity-90 transition-opacity"
@@ -168,18 +162,16 @@ const structuredDataJson = !noindex
             class="absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-site-border bg-site-surface p-3 shadow-lg"
           >
             <ul class="flex flex-col gap-1 text-sm font-medium">
-              {
-                SITE_CONFIG.navigation.map((item) => (
-                  <li>
-                    <a
-                      href={item.href}
-                      class="flex min-h-11 items-center rounded-md px-3 text-site-ink hover:bg-site-surface-muted transition-colors"
-                    >
-                      {item.label}
-                    </a>
-                  </li>
-                ))
-              }
+              {SITE_CONFIG.navigation.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    class="flex min-h-11 items-center rounded-md px-3 text-site-ink hover:bg-site-surface-muted transition-colors"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
               <li class="mt-2 border-t border-site-border pt-2">
                 <a
                   href={`mailto:${SITE_CONFIG.contactEmail}`}
@@ -199,9 +191,7 @@ const structuredDataJson = !noindex
     </main>
 
     <footer class="border-t border-site-border bg-site-surface">
-      <div
-        class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-site-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6"
-      >
+      <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-site-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p>
           &copy; {new Date().getFullYear()}
           {SITE_CONFIG.brandName}.

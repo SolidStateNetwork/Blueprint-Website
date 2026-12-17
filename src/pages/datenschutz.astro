@@ -17,8 +17,12 @@ const { legal, contactEmail } = SITE_CONFIG;
       <div>
         <h2 class="text-base font-semibold">1. Verantwortliche Stelle</h2>
         <p class="mt-2 text-site-ink-muted">
-          {legal.companyName}, {legal.street}, {legal.postalCodeAndCity}, {legal.country}<br />
-          E-Mail: <a href={`mailto:${contactEmail}`} class="underline">{contactEmail}</a>
+          {legal.companyName}, {legal.street}, {legal.postalCodeAndCity}, {legal.country}
+          <br />
+          E-Mail:{" "}
+          <a href={`mailto:${contactEmail}`} class="underline">
+            {contactEmail}
+          </a>
         </p>
       </div>
 

@@ -40,7 +40,8 @@ Never commit or push directly to `main` (except initial repository bootstrap) an
    - `npm run build`
    - `npm run verify:skills`
    - `npm run verify:lexicon`
-   - `npm run ui:verify` (Playwright `1440px` + `390px` screenshots + `axe-core` WCAG 2.1 AA on changed routes)
+   - `npm run verify:audit`
+   - `npm run ui:verify` (Playwright `1440px` + `390px` screenshots + light/dark `axe-core` WCAG 2.1 AA on discovered routes)
 4. Push branch, open PR against `main`, wait for green GitHub Actions CI, merge via `gh pr merge --merge --delete-branch`, and verify `main` CI turns green.
 
 ## 5. On-Demand Skill Routing
