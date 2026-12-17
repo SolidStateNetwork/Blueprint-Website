@@ -11,6 +11,7 @@ export interface SiteConfig {
   readonly locale: "de-DE" | "en-US";
   readonly addressRegister: "Sie" | "Du";
   readonly domain: string;
+  readonly ogImage?: string;
   readonly contactEmail: string;
   readonly ctaLabel: string;
   readonly navigation: readonly NavItem[];

@@ -6,8 +6,8 @@
 
 1. **Strict Single-Repository Isolation:** Operate 100% inside `CWD`. Never read, modify, or execute commands in sibling repositories (`../`).
 2. **Language Standard:** Communicate with the user in **German** in chat. Write **100% of repository files, code, comments, documentation, commits, and PR bodies in English** (except German end-user website copy in `src/pages/` and `src/components/`, following the `Sie`/`Du` register defined in [`docs/BRIEF.md`](./docs/BRIEF.md)).
-3. **Zero-Secret Policy:** Never commit API keys, Higgsfield tokens, `.env*` files, private keys (`*.key`, `*.pem`), or internal workstation paths. Enforced by `.githooks/pre-commit` (`git config core.hooksPath .githooks`) and `.agents/scripts/verify-lexicon-completeness.py`.
-4. **Module Size & Typing Budget:** Keep `.ts`, `.tsx`, and `.astro` modules `< 500` lines, Python scripts `< 300` lines, and `0` TypeScript `any` types (`npm run typecheck`).
+3. **Zero-Secret Policy:** Never commit API keys, Higgsfield tokens, `.env*` files, private keys (`*.key`, `*.pem`), or internal workstation paths. Enforced by `.githooks/pre-commit` (`git config core.hooksPath .githooks`) and `.agents/scripts/verify-lexicon-completeness.mjs`.
+4. **Module Size & Typing Budget:** Keep `.ts`, `.tsx`, and `.astro` modules `< 500` lines, Node.js scripts (`.mjs`) `< 300` lines, and `0` TypeScript `any` types (`npm run typecheck`).
 5. **DSGVO / Self-Hosting Invariants:**
    - Never load Google Fonts or third-party font/script CDNs from external origins. Use self-hosted `@fontsource/*` packages or local `.woff2` files under `public/fonts/`.
    - Keep `/impressum`, `/datenschutz`, and `/404` present and reachable.
@@ -49,6 +49,7 @@ Skills live canonically in [`.agents/skills/`](./.agents/skills/) and are pinned
 
 | Task Domain                                  | Skill                                           |
 | :------------------------------------------- | :---------------------------------------------- |
+| New client brand kickoff & launch readiness  | `.agents/skills/site-kickoff/SKILL.md`          |
 | Higgsfield / Nano Banana 3 asset pipeline    | `.agents/skills/higgsfield-web-assets/SKILL.md` |
 | Layout, tokens, motion, responsive UI        | `.agents/skills/site-ui/SKILL.md`               |
 | Client website copy & `Sie`/`Du` consistency | `.agents/skills/site-copy-de/SKILL.md`          |

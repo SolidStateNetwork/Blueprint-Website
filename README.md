@@ -22,7 +22,7 @@ Production-ready GitHub template repository for building fast, DSGVO-compliant c
    ```bash
    npm run dev
    ```
-5. Run all quality gates before opening a PR:
+5. Run all quality gates before opening a PR (and `npm run check:launch` before client go-live):
    ```bash
    npm run verify:all
    npm run ui:verify

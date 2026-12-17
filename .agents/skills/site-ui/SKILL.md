@@ -1,18 +1,36 @@
 ---
 name: site-ui
-description: Authoritative UI, design-token, responsive layout, and reduced-motion rules for Blueprint: Website projects.
+description: Authoritative UI, design-token, anti-AI-slop layout, responsive mobile, and WCAG 2.1 AA accessibility rules for Blueprint: Website projects.
 ---
 
-# Site UI & Design Token Rules
+# Site UI, Visual Craft & Accessibility Rules (`site-ui`)
 
-Follow `AGENTS.md` and `DESIGN.md` before editing any `.astro`, `.tsx`, or `.css` file.
+Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, sections, tokens, menus, forms, or motion. Rule precedence: `AGENTS.md` > `DESIGN.md` > `site-ui`.
 
-1. **Token-Driven Tailwind v4:** Use semantic `--site-*` tokens mapped in `src/styles/tokens.css` (`bg-site-bg`, `bg-site-surface`, `text-site-ink`, `text-site-ink-muted`, `border-site-border`, `bg-site-accent`). Do not introduce raw hex values inside components.
-2. **Static First, React Islands Only When Needed:** Keep static sections in `.astro` files (0 KB client JS). Use React 19 `.tsx` components with `client:visible` or `client:load` only for interactive controls, calculators, or layered showcases.
-3. **DSGVO Font & Media Hygiene:** Never link to Google Fonts or external script CDNs. Use `@fontsource/*` or local `public/fonts/*.woff2`. Provide explicit `width`, `height`, and meaningful `alt` text on all images.
-4. **Responsive Mobile & Accessibility:**
-   - Maintain WCAG 2.1 AA contrast (`>= 4.5:1` for body text, `>= 3:1` for large text/UI controls).
-   - Keep visible `:focus-visible` rings, semantic landmarks (`header`, `nav`, `main`, `footer`), and a single `<h1>` per page.
-   - Provide an accessible mobile navigation menu (`< 768px`), keep interactive touch targets `>= 44x44px` (`min-h-11`), and ensure `0px` horizontal overflow at `390px`.
-   - Respect `prefers-reduced-motion: reduce` for every CSS transition, keyframe, and scroll animation.
-5. **Verification:** Run `npm run verify:all` and `npm run ui:verify` (checking `1440px` desktop and `390px` mobile `isMobile`/`hasTouch` screenshots, `0px` horizontal overflow, viewport meta, `0` `pageerror`, and `0` `axe-core` violations).
+## 1. Token-Driven Tailwind CSS v4 (`--site-*`)
+
+- Express all colors, surfaces, borders, radii, focus rings, and font stacks through `--site-*` custom properties in `src/styles/tokens.css` mapped via `@theme inline` (`bg-site-bg`, `bg-site-surface`, `bg-site-surface-muted`, `text-site-ink`, `text-site-ink-muted`, `border-site-border`, `bg-site-accent`, `text-site-accent-ink`, `bg-site-accent-soft`).
+- Never scatter raw `#hex`, `rgb()`, or `oklch()` literals across `.astro` or `.tsx` components; promote reusable semantic values into `src/styles/tokens.css` and `DESIGN.md`.
+
+## 2. Anti-AI-Slop Visual Discipline
+
+- **Avoid Generic AI Visual Tells:** Do not default to purple/cyan neon gradients, decorative sparkle icons, emojis as section icons, gratuitous glassmorphism pills, or identical 3-column icon-card grids repeated across every section.
+- **Intentional Section Rhythm:** Vary layout cadence across a page (e.g., asymmetric hero, concise proof/metrics band, editorial split or interactive showcase, clear conversion band) with generous whitespace and clear typographic hierarchy.
+- **Zero Fabricated Proof:** Never invent fake metrics, star ratings, client logos, or testimonials. Use verified client facts from `docs/BRIEF.md` or explicit bracketed placeholders (`[...]`) caught by `npm run check:launch`.
+- **Clean Code Hygiene:** Keep modules `< 500` lines, `0` TypeScript `any` types, and avoid decorative ASCII banner comments.
+
+## 3. Static First, React 19 Islands Only for Interactivity
+
+- Keep static sections, legal pages, and navigation chrome in `.astro` components (`0 KB` client JS).
+- Use React 19 `.tsx` islands (`client:visible` preferred; `client:load` only above the fold) strictly where client state is required (calculators, configurators, filterable views, or interactive multi-layer showcases).
+
+## 4. DSGVO Self-Hosting, Responsive Mobile (`390px`) & WCAG 2.1 AA
+
+- **Zero External CDNs:** Never load Google Fonts or third-party script/icon CDNs. Always provide explicit `width`, `height`, and meaningful `alt` text (`alt=""` for decorative elements) on media to prevent layout shift.
+- **Contrast & Semantics:** Maintain `>= 4.5:1` contrast for body copy and `>= 3:1` for large text and interactive UI controls. Preserve semantic landmarks (`header`, `nav`, `main#main-content`, `footer`), skip-to-content link, a single `<h1>` per page, logical heading order (`h1` -> `h2` -> `h3`), explicit `<label>` bindings for inputs, and visible `:focus-visible` outlines.
+- **Mobile Touch & Reflow:** Keep all interactive controls `>= 44x44px` (`min-h-11`), ensure the mobile navigation (`< 768px`) closes on anchor activation and `Escape`, and maintain `0px` horizontal overflow at `390px`.
+- **Reduced Motion:** Honor `prefers-reduced-motion: reduce` for every CSS transition, keyframe, video background, and scroll-driven effect.
+
+## 5. Mandatory Verification
+
+Run `npm run verify:all` and `npm run ui:verify` (verifying `1440px` desktop and `390px` `isMobile`/`hasTouch` screenshots, `0px` horizontal overflow, viewport meta, `0` external font requests, `0` `pageerror` exceptions, and `0` `axe-core` WCAG 2.1 AA violations).

@@ -42,6 +42,6 @@ labels:
 ## Pre-Launch Checklist
 
 - [ ] Real production domain updated in `astro.config.mjs`, `src/config/site.ts`, and `public/robots.txt`
-- [ ] All placeholders replaced in `/impressum` and `/datenschutz`
+- [ ] All placeholders replaced in `/impressum`, `/datenschutz`, and `src/config/site.ts` (`npm run check:launch` exits `0`)
 - [ ] `npm run verify:all` and `npm run ui:verify` pass with `0` errors and `0` WCAG 2.1 AA violations
 - [ ] Zero external Google Fonts or third-party tracking requests in browser DevTools Network tab

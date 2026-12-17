@@ -4,6 +4,7 @@
   "hooks": {
     "preCommit": ".githooks/pre-commit",
     "verifyAll": "npm run verify:all",
-    "uiVerify": "npm run ui:verify"
+    "uiVerify": "npm run ui:verify",
+    "checkLaunch": "npm run check:launch"
   }
 }

@@ -15,8 +15,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ui:verify": "node scripts/ui-verify.mjs",
-    "verify:lexicon": "python3 -B .agents/scripts/verify-lexicon-completeness.py",
-    "verify:skills": "python3 -B .agents/scripts/verify-skills-lock.py",
+    "check:launch": "node scripts/check-launch.mjs",
+    "verify:lexicon": "node .agents/scripts/verify-lexicon-completeness.mjs",
+    "verify:skills": "node .agents/scripts/verify-skills-lock.mjs",
     "verify:all": "npm run format:check && npm run typecheck && npm run build && npm run verify:skills && npm run verify:lexicon"
   },
   "dependencies": {

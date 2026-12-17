@@ -11,9 +11,9 @@
 
 ## Per-Client Website Checklist (Reset When Cloning Template)
 
-- [ ] Complete `docs/BRIEF.md` (client details, `Sie`/`Du` register, brand HEX palette, Higgsfield shotlist)
+- [ ] Run `site-kickoff`: complete `docs/BRIEF.md`, define custom brand tokens in `DESIGN.md` & `src/styles/tokens.css`, and sync `src/config/site.ts`
 - [ ] Approve Higgsfield credit budget and generate initial `1K`/`2K` Nano Banana 3 assets
 - [ ] Build pages and interactive React 19 islands using `--site-*` tokens
-- [ ] Replace all legal placeholders in `/impressum` and `/datenschutz`
+- [ ] Replace all legal and domain placeholders (`npm run check:launch` passes)
 - [ ] Pass `npm run verify:all` and `npm run ui:verify` (0 WCAG 2.1 AA violations)
-- [ ] Deliver via SolidStateNetwork Docker/Traefik or client handover (`docs/HANDOVER.md`)
+- [ ] Deliver via Docker/Reverse-Proxy or static client handover (`docs/HANDOVER.md`)
