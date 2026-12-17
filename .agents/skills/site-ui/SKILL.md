@@ -33,4 +33,4 @@ Load this skill before creating or editing `.astro`, `.tsx`, or `.css` layouts, 
 
 ## 5. Mandatory Verification
 
-Run `npm run verify:all` and `npm run ui:verify` (verifying `1440px` desktop and `390px` `isMobile`/`hasTouch` screenshots, `0px` horizontal overflow, viewport meta, `0` external font requests, `0` `pageerror` exceptions, and `0` `axe-core` WCAG 2.1 AA violations).
+Run `npm run verify:all` and `npm run ui:verify` (auto-discovering every built HTML route in `dist/` and verifying `1440px` desktop + `390px` `isMobile`/`hasTouch` screenshots, `0px` horizontal overflow, viewport meta, `0` external requests, internal link/asset integrity, image `alt`/dimension hygiene, `0` `pageerror` exceptions, and `0` `axe-core` WCAG 2.1 AA violations).

@@ -39,6 +39,8 @@ const REQUIRED_FILES = [
   "memory/PROJECT_STATE.md",
   "memory/BLACKBOX.md",
   "memory/MILESTONES.md",
+  "public/_headers",
+  "scripts/kickoff.mjs",
   "scripts/ui-verify.mjs",
   "scripts/check-launch.mjs",
   "src/config/site.ts",
@@ -74,6 +76,7 @@ const TEXT_EXTS = new Set([
 const TEXT_BASENAMES = new Set([
   "Dockerfile",
   "pre-commit",
+  "_headers",
   ".dockerignore",
   ".editorconfig",
   ".gitattributes",

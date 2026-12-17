@@ -12,12 +12,12 @@ Production-ready GitHub template repository for building fast, DSGVO-compliant c
 ## Quick Start (New Client Website)
 
 1. Click **Use this template** on GitHub to create a new client repository.
-2. Clone the new repository and activate the versioned pre-commit secret shield:
+2. Clone the new repository, install dependencies, and initialize client metadata + local git hooks:
    ```bash
-   git config core.hooksPath .githooks
    npm ci
+   npm run kickoff -- --name "Company Name" --domain "https://company.de" --register Sie
    ```
-3. Fill out [`docs/BRIEF.md`](./docs/BRIEF.md), [`DESIGN.md`](./DESIGN.md), and [`src/config/site.ts`](./src/config/site.ts).
+3. Complete [`docs/BRIEF.md`](./docs/BRIEF.md), [`DESIGN.md`](./DESIGN.md), [`src/styles/tokens.css`](./src/styles/tokens.css), and remaining legal fields in [`src/config/site.ts`](./src/config/site.ts).
 4. Start local development:
    ```bash
    npm run dev

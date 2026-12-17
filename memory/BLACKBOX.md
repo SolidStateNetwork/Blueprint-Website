@@ -4,6 +4,12 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-004] 2026-12-17 — Stage 1 QA Firewall, One-Command Kickoff & Hosting Parity
+
+- **Auto-Discovery & Runtime DSGVO Firewall (`scripts/ui-verify.mjs`):** Upgraded `ui-verify.mjs` to auto-discover all built `.html` routes in `dist/`, block any external HTTP(S) request outside `127.0.0.1`, verify internal links/anchors and local subresource status codes, and enforce `alt` attributes + explicit dimensions on `<img>` elements.
+- **One-Command Project Initializer (`scripts/kickoff.mjs`):** Added zero-dependency `npm run kickoff` (`--name`, `--domain`, `--register`, `--email`, `--slug`, `--mark`, `--dry-run`) to synchronize brand metadata across `package.json`, `astro.config.mjs`, `public/robots.txt`, `assets/manifest.json`, `src/config/site.ts`, and `docs/BRIEF.md`, configure local `.githooks`, and reset `memory/*` to `[BB-001]` for newly cloned projects.
+- **Cross-Host Security & Cache Parity:** Added `public/_headers` for static cloud hosts (Cloudflare Pages / Netlify), blocked HTTP exposure of `/_headers` and dotfiles in `docker/nginx.conf`, and added a ready-to-use Apache 2.4 `.htaccess` template for shared hosting in `docs/HANDOVER.md`.
+
 ## [BB-003] 2026-12-17 — Pure-Node Governance, Device-Agnostic Hygiene & Skill Hardening
 
 - **Pure Node.js Verification:** Replaced Python-dependent `.agents/scripts/*.py` verifiers with zero-dependency Node.js `.mjs` scripts (`verify-skills-lock.mjs` with directory-wide Merkle SHA-256 hashing + `24 KB`/frontmatter checks, `verify-lexicon-completeness.mjs` with LF, budget, DSGVO, secret, and workstation-path checks) and removed Python setup from `.github/workflows/ci.yml`. Added opt-in `scripts/check-launch.mjs` (`npm run check:launch`) to detect unreplaced `[...]` and `example.com` placeholders prior to client go-live.

@@ -11,7 +11,7 @@
 
 ## Per-Client Website Checklist (Reset When Cloning Template)
 
-- [ ] Run `site-kickoff`: complete `docs/BRIEF.md`, define custom brand tokens in `DESIGN.md` & `src/styles/tokens.css`, and sync `src/config/site.ts`
+- [ ] Run `npm run kickoff` and `site-kickoff`: complete `docs/BRIEF.md`, define custom brand tokens in `DESIGN.md` & `src/styles/tokens.css`, and complete `src/config/site.ts`
 - [ ] Approve Higgsfield credit budget and generate initial `1K`/`2K` Nano Banana 3 assets
 - [ ] Build pages and interactive React 19 islands using `--site-*` tokens
 - [ ] Replace all legal and domain placeholders (`npm run check:launch` passes)
