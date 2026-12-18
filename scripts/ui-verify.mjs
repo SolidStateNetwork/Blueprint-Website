@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { discoverRoutes, resolveFile, startStaticServer } from "./static-dist-server.mjs";
 
 const ROOT = process.cwd();
 const DIST_DIR = path.resolve(ROOT, "dist");
@@ -12,82 +12,39 @@ const VIEWPORTS = [
   { name: "mobile-390", width: 390, height: 844, isMobile: true, hasTouch: true },
 ];
 
-const MIME_TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".avif": "image/avif",
-  ".woff2": "font/woff2",
-  ".woff": "font/woff",
-  ".json": "application/json; charset=utf-8",
-  ".xml": "application/xml; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
-};
-
-function discoverRoutes(dir = DIST_DIR, out = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      discoverRoutes(fullPath, out);
-    } else if (entry.isFile() && entry.name.endsWith(".html")) {
-      const rel = path.relative(DIST_DIR, fullPath).split(path.sep).join("/");
-      if (rel === "index.html") out.push("/");
-      else if (rel.endsWith("/index.html")) out.push(`/${rel.slice(0, -"/index.html".length)}`);
-      else out.push(`/${rel.slice(0, -".html".length)}`);
-    }
-  }
-  return [...new Set(out)].sort((a, b) => {
-    if (a === "/") return -1;
-    if (b === "/") return 1;
-    if (a === "/404") return 1;
-    if (b === "/404") return -1;
-    return a.localeCompare(b);
-  });
-}
-
-function resolveFile(urlPath) {
-  const cleanPath = decodeURIComponent((urlPath.split("?")[0] ?? "/").split("#")[0] ?? "/");
-  const relClean = cleanPath.replace(/^\/+/, "");
-  const candidates =
-    cleanPath === "/" || relClean === ""
-      ? [path.join(DIST_DIR, "index.html")]
-      : [
-          path.join(DIST_DIR, relClean),
-          path.join(DIST_DIR, `${relClean}.html`),
-          path.join(DIST_DIR, relClean, "index.html"),
-        ];
-  for (const candidate of candidates) {
-    const resolved = path.resolve(candidate);
-    if (
-      (resolved === DIST_DIR || resolved.startsWith(DIST_DIR + path.sep)) &&
-      fs.existsSync(resolved) &&
-      fs.statSync(resolved).isFile()
+async function primeLazyMediaAndIslands(page) {
+  await page.evaluate(async () => {
+    const step = Math.max(250, Math.floor(window.innerHeight * 0.75));
+    const maxSteps = 50;
+    for (
+      let y = 0, i = 0;
+      y < document.documentElement.scrollHeight && i < maxSteps;
+      y += step, i += 1
     ) {
-      return resolved;
+      window.scrollTo({ top: y, left: 0, behavior: "instant" });
+      await new Promise((r) => setTimeout(r, 40));
     }
-  }
-  return null;
-}
-
-function startStaticServer() {
-  return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      const target = resolveFile(req.url ?? "/");
-      if (!target) {
-        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-        res.end("Not Found");
-        return;
-      }
-      const ext = path.extname(target).toLowerCase();
-      res.writeHead(200, { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" });
-      fs.createReadStream(target).pipe(res);
-    });
-    server.listen(0, "127.0.0.1", () => {
-      resolve({ server, port: server.address().port });
-    });
+    window.scrollTo({ top: document.documentElement.scrollHeight, left: 0, behavior: "instant" });
+    await new Promise((r) => setTimeout(r, 60));
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  });
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(async () => {
+    await Promise.all(
+      [...document.querySelectorAll("img")].map(async (img) => {
+        if (!img.complete) {
+          await new Promise((resolve) => {
+            const done = () => resolve();
+            img.addEventListener("load", done, { once: true });
+            img.addEventListener("error", done, { once: true });
+            setTimeout(done, 2500);
+          });
+        }
+        if (img.complete && img.naturalWidth > 0 && typeof img.decode === "function") {
+          await img.decode().catch(() => {});
+        }
+      })
+    );
   });
 }
 
@@ -98,14 +55,14 @@ async function main() {
   }
 
   const cliRoutes = process.argv.slice(2);
-  const routes = cliRoutes.length > 0 ? cliRoutes : discoverRoutes();
+  const routes = cliRoutes.length > 0 ? cliRoutes : discoverRoutes(DIST_DIR);
   if (routes.length === 0) {
     console.error("ERROR: Zero HTML routes discovered in dist/.");
     process.exit(1);
   }
 
   fs.mkdirSync(SHOTS_DIR, { recursive: true });
-  const { server, port } = await startStaticServer();
+  const { server, port } = await startStaticServer(DIST_DIR);
   const baseUrl = `http://127.0.0.1:${port}`;
   const browser = await chromium.launch({ headless: true });
 
@@ -149,6 +106,8 @@ async function main() {
         });
 
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle" });
+        await primeLazyMediaAndIslands(page);
+
         const shotName = `${slug}-${vp.name}.png`;
         await page.screenshot({ path: path.join(SHOTS_DIR, shotName), fullPage: true });
 
@@ -202,7 +161,7 @@ async function main() {
 
         const brokenLinks = [
           ...domAudit.missingAnchors,
-          ...domAudit.internalPaths.filter((p) => resolveFile(p) === null),
+          ...domAudit.internalPaths.filter((p) => resolveFile(DIST_DIR, p) === null),
         ];
 
         const axeTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

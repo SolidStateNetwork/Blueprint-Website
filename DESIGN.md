@@ -10,20 +10,21 @@ Single source of truth for visual tokens, fluid typography, inverted/dark surfac
 
 ## 2. Color Tokens (`src/styles/tokens.css`)
 
-| Token                  | Light Default | Inverted / Dark (`.surface-invert` / `[data-theme="dark"]`) | Role                                            |
-| :--------------------- | :------------ | :---------------------------------------------------------- | :---------------------------------------------- |
-| `--site-bg`            | `#fafafa`     | `#111113`                                                   | Page or section canvas background               |
-| `--site-surface`       | `#ffffff`     | `#18181b`                                                   | Primary card, header, footer surface            |
-| `--site-surface-muted` | `#f2f2f0`     | `#222226`                                                   | Secondary surface and showcase frame            |
-| `--site-ink`           | `#121212`     | `#f4f4f5`                                                   | Primary body and heading text                   |
-| `--site-ink-muted`     | `#52525b`     | `#a1a1aa`                                                   | Secondary copy and metadata (WCAG AA >= 4.5:1)  |
-| `--site-border`        | `#e4e4e7`     | `#2e2e34`                                                   | Subtle 1px dividers and card borders            |
-| `--site-accent`        | `#0057d9`     | `#60a5fa`                                                   | Primary CTA and active highlight (WCAG AA)      |
-| `--site-accent-ink`    | `#ffffff`     | `#09090b`                                                   | High-contrast text on `--site-accent`           |
-| `--site-accent-soft`   | `#eef5ff`     | `#172554`                                                   | Subtle active tint surface                      |
-| `--site-success`       | `#15803d`     | `#4ade80`                                                   | Positive status and form confirmation (WCAG AA) |
-| `--site-warning`       | `#b45309`     | `#fbbf24`                                                   | Advisory notice and warning feedback (WCAG AA)  |
-| `--site-danger`        | `#b91c1c`     | `#f87171`                                                   | Validation error and alert feedback (WCAG AA)   |
+| Token                  | Light Default          | Inverted / Dark (`.surface-invert` / `[data-theme="dark"]`) | Role                                            |
+| :--------------------- | :--------------------- | :---------------------------------------------------------- | :---------------------------------------------- |
+| `--site-bg`            | `#fafafa`              | `#111113`                                                   | Page or section canvas background               |
+| `--site-surface`       | `#ffffff`              | `#18181b`                                                   | Primary card, header, footer surface            |
+| `--site-surface-muted` | `#f2f2f0`              | `#222226`                                                   | Secondary surface and showcase frame            |
+| `--site-ink`           | `#121212`              | `#f4f4f5`                                                   | Primary body and heading text                   |
+| `--site-ink-muted`     | `#52525b`              | `#a1a1aa`                                                   | Secondary copy and metadata (WCAG AA >= 4.5:1)  |
+| `--site-border`        | `#e4e4e7`              | `#2e2e34`                                                   | Subtle 1px dividers and card borders            |
+| `--site-accent`        | `#0057d9`              | `#60a5fa`                                                   | Primary CTA and active highlight (WCAG AA)      |
+| `--site-accent-ink`    | `#ffffff`              | `#09090b`                                                   | High-contrast text on `--site-accent`           |
+| `--site-accent-soft`   | `#eef5ff`              | `#172554`                                                   | Subtle active tint surface                      |
+| `--site-success`       | `#15803d`              | `#4ade80`                                                   | Positive status and form confirmation (WCAG AA) |
+| `--site-warning`       | `#b45309`              | `#fbbf24`                                                   | Advisory notice and warning feedback (WCAG AA)  |
+| `--site-danger`        | `#b91c1c`              | `#f87171`                                                   | Validation error and alert feedback (WCAG AA)   |
+| `--site-overlay`       | `rgb(18 18 18 / 0.55)` | `rgb(0 0 0 / 0.72)`                                         | Modal, drawer, and lightbox backdrop scrim      |
 
 > **Nano Banana 3 Rule:** Always pass exact HEX codes from the target section's surface polarity (Light or `.surface-invert`) into Higgsfield prompts so visuals blend seamlessly.
 

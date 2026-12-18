@@ -20,7 +20,8 @@
     "verify:audit": "npm audit --audit-level=high",
     "verify:lexicon": "node .agents/scripts/verify-lexicon-completeness.mjs",
     "verify:skills": "node .agents/scripts/verify-skills-lock.mjs",
-    "verify:all": "npm run format:check && npm run typecheck && npm run build && npm run verify:skills && npm run verify:lexicon && npm run verify:audit"
+    "verify:tokens": "node .agents/scripts/verify-theme-tokens.mjs",
+    "verify:all": "npm run format:check && npm run typecheck && npm run build && npm run verify:skills && npm run verify:lexicon && npm run verify:tokens && npm run verify:audit"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.10",
