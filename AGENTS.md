@@ -24,9 +24,9 @@ Load [`.agents/skills/higgsfield-web-assets/SKILL.md`](./.agents/skills/higgsfie
 
 ## 3. UI & Design System Rules
 
-- **Design Source of Truth:** Follow [`DESIGN.md`](./DESIGN.md) and [`.agents/skills/site-ui/SKILL.md`](./.agents/skills/site-ui/SKILL.md). Define all colors and typography through `--site-*` CSS custom properties in [`src/styles/tokens.css`](./src/styles/tokens.css) mapped into Tailwind v4 `@theme inline`.
-- **Zero Raw Hex Outside Tokens:** Never scatter arbitrary hex codes across components; add semantic tokens to `tokens.css` and `DESIGN.md` instead.
-- **Reduced Motion & Accessibility:** Honor `prefers-reduced-motion: reduce`, maintain WCAG 2.1 AA contrast, semantic landmarks, and keyboard navigation on all interactive React 19 islands.
+- **Design Source of Truth & 3-Stage UI Gate:** Follow [`DESIGN.md`](./DESIGN.md) and the Design-Dial-coupled 3-stage workflow (Inventory First -> Scoped Pattern Lookup `<= 1` signature interaction per interactive section -> Strict Theme Normalization) in [`.agents/skills/site-ui/SKILL.md`](./.agents/skills/site-ui/SKILL.md). Define all colors and typography through `--site-*` CSS custom properties in [`src/styles/tokens.css`](./src/styles/tokens.css) mapped into Tailwind v4 `@theme inline`.
+- **Zero Raw Colors or Default Palettes Outside Tokens:** Never use default Tailwind color palettes (`slate-*`..`rose-*`, `white`, `black`) or scatter raw `#hex`, `rgb()`, `hsl()`, or `oklch()` literals across components; add semantic tokens to `tokens.css` and `DESIGN.md` instead (enforced by `npm run verify:tokens`).
+- **Reduced Motion, Lazy Islands & Accessibility:** Honor `prefers-reduced-motion: reduce`, code-split heavy off-default React 19 views via `React.lazy()` with static fallbacks, and maintain WCAG 2.1 AA contrast, semantic landmarks, and keyboard navigation.
 
 ## 4. Delivery Workflow (Branch, PR, Green CI)
 
@@ -40,6 +40,7 @@ Never commit or push directly to `main` (except initial repository bootstrap) an
    - `npm run build`
    - `npm run verify:skills`
    - `npm run verify:lexicon`
+   - `npm run verify:tokens`
    - `npm run verify:audit`
    - `npm run ui:verify` (Playwright `1440px` + `390px` screenshots + light/dark `axe-core` WCAG 2.1 AA on discovered routes)
 4. Push branch, open PR against `main`, wait for green GitHub Actions CI, merge via `gh pr merge --merge --delete-branch`, and verify `main` CI turns green.

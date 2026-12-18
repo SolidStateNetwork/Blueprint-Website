@@ -64,7 +64,7 @@ const copy = isInformal
           {endpoint ? copy.leadWithForm : copy.lead}
         </p>
 
-        <div class="mt-6 rounded-xl border border-site-border bg-site-bg p-5">
+        <div data-contact-card class="mt-6 rounded-xl border border-site-border bg-site-bg p-5">
           <p class="font-mono text-xs font-medium uppercase tracking-wider text-site-ink-muted">
             E-Mail
           </p>
@@ -207,7 +207,9 @@ const copy = isInformal
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-copy-email]")) {
     btn.addEventListener("click", async () => {
       const email = btn.dataset.copyEmail ?? "";
-      const statusEl = btn.closest("div")?.parentElement?.querySelector("[data-copy-status]");
+      const statusEl = btn
+        .closest("[data-contact-card]")
+        ?.querySelector<HTMLElement>("[data-copy-status]");
       try {
         await navigator.clipboard.writeText(email);
         if (statusEl) {

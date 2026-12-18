@@ -31,7 +31,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run formatting, typecheck, build, skills, lexicon & security audit gates
+      - name: Run formatting, typecheck, build, skills, lexicon, token & security audit gates
         run: npm run verify:all
 
       - name: Install Playwright Chromium

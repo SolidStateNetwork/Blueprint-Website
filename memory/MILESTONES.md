@@ -3,11 +3,11 @@
 ## Template Foundation (Completed)
 
 - [x] Private GitHub repository created (`SolidStateNetwork/blueprint-website`)
-- [x] Astro 5 + React 19 + Tailwind v4 (`--site-*` tokens) + self-hosted fonts scaffolded
-- [x] DSGVO starter pages (`/impressum`, `/datenschutz`, `/404`) and `Dockerfile` + `docs/HANDOVER.md` added
-- [x] SolidStateNetwork governance (`AGENTS.md`, `DESIGN.md`, `memory/*`, `.githooks/pre-commit`) configured
+- [x] Astro 7 + React 19 + Tailwind v4 (`--site-*` tokens) + self-hosted fonts scaffolded
+- [x] DSGVO starter pages (`/impressum`, `/datenschutz`, `/404`) and `Dockerfile` (`gzip` + header inheritance) + `docs/HANDOVER.md` added
+- [x] SolidStateNetwork governance (`AGENTS.md`, `DESIGN.md`, `memory/*`, `.githooks/pre-commit`, 3-stage UI/theme token gate `verify:tokens`) configured
 - [x] Higgsfield / Nano Banana 3 credit-guarded skill and `assets/manifest.json` added
-- [x] Playwright `1440px`/`390px` + `axe-core` WCAG 2.1 AA gate and GitHub Actions CI verified
+- [x] Playwright `1440px`/`390px` (with lazy-media scroll hydration) + `axe-core` WCAG 2.1 AA gate and GitHub Actions CI verified
 
 ## Per-Client Website Checklist (Reset When Cloning Template)
 

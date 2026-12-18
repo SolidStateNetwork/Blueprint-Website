@@ -26,6 +26,7 @@ Save every run's final report to gitignored `test-results/reports/YYYY-MM-DD-HHM
 - `npm run build`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
 - `npm run verify:skills`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
 - `npm run verify:lexicon`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `npm run verify:tokens`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
 - **Playwright Screenshots (`1440px` & `390px`):** bestanden (<Pfad>) | fehlgeschlagen | uebersprungen (<Umgebung>: <Grund>)
 - **axe-core WCAG 2.1 AA:** bestanden (0 Findings) | fehlgeschlagen | uebersprungen (<Umgebung>: <Grund>)
 - **Visuelle Pruefung:** bestanden | offen (<Grund>)
