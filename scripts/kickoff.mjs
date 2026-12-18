@@ -193,6 +193,30 @@ async function main() {
     .replace(/companyName:\s*"[^"]*"/, `companyName: "${escapeTs(cfg.name)}"`);
   writeLf("src/config/site.ts", siteTs, cfg.dryRun);
 
+  const faqStarter = [
+    {
+      id: "ablauf",
+      question: "Wie läuft die Zusammenarbeit typischerweise ab?",
+      answer:
+        cfg.register === "Du"
+          ? "[Antwort vor Go-Live anpassen] Beschreibe hier in zwei bis drei klaren Sätzen die ersten Schritte von der Anfrage bis zum Ergebnis."
+          : "[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte von der Anfrage bis zum Ergebnis.",
+      order: 1,
+      locale: "de-DE",
+    },
+    {
+      id: "zeitrahmen",
+      question: "Mit welchem Zeitrahmen sollten wir planen?",
+      answer:
+        cfg.register === "Du"
+          ? "[Antwort vor Go-Live anpassen] Nenne hier realistische Durchlaufzeiten oder Reaktionszeiten für deine Kundinnen und Kunden."
+          : "[Antwort vor Go-Live anpassen] Nennen Sie hier realistische Durchlaufzeiten oder Reaktionszeiten für Ihre Kundinnen und Kunden.",
+      order: 2,
+      locale: "de-DE",
+    },
+  ];
+  writeLf("src/data/faq.json", JSON.stringify(faqStarter, null, 2), cfg.dryRun);
+
   const brief = fs
     .readFileSync(path.join(ROOT, "docs", "BRIEF.md"), "utf8")
     .replace(

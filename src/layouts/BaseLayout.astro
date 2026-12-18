@@ -26,6 +26,7 @@ const {
 } = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname, SITE_CONFIG.domain).toString();
 const ogImageUrl = ogImage ? new URL(ogImage, SITE_CONFIG.domain).toString() : undefined;
+const ogLocale = locale.replace("-", "_");
 const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_CONFIG.brandName}`;
 const structuredDataJson = !noindex
   ? JSON.stringify({
@@ -68,8 +69,10 @@ const structuredDataJson = !noindex
       />
     ))}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    {noindex && <meta name="robots" content="noindex, nofollow" />}
+    {noindex && <meta name="robots" content="noindex, follow" />}
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_CONFIG.brandName} />
+    <meta property="og:locale" content={ogLocale} />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalUrl} />
@@ -116,7 +119,7 @@ const structuredDataJson = !noindex
             </a>
           ))}
           <a
-            href={`mailto:${SITE_CONFIG.contactEmail}`}
+            href={SITE_CONFIG.ctaHref}
             class="inline-flex min-h-11 items-center whitespace-nowrap rounded-md bg-site-accent px-4 py-2 text-site-accent-ink hover:opacity-90 transition-opacity"
           >
             {SITE_CONFIG.ctaLabel}
@@ -174,7 +177,7 @@ const structuredDataJson = !noindex
               ))}
               <li class="mt-2 border-t border-site-border pt-2">
                 <a
-                  href={`mailto:${SITE_CONFIG.contactEmail}`}
+                  href={SITE_CONFIG.ctaHref}
                   class="flex min-h-11 items-center justify-center rounded-md bg-site-accent px-4 py-2 font-semibold text-site-accent-ink hover:opacity-90 transition-opacity"
                 >
                   {SITE_CONFIG.ctaLabel}
