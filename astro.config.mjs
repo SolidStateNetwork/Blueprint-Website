@@ -8,7 +8,13 @@ export default defineConfig({
   site: "https://example.com",
   output: "static",
   trailingSlash: "never",
-  integrations: [react(), sitemap()],
+  integrations: [
+    react(),
+    sitemap({
+      filter: (page) =>
+        !/\/(404|impressum|datenschutz|imprint|privacy)\/?$/i.test(new URL(page).pathname),
+    }),
+  ],
   vite: {
     plugins: [tailwindcss()],
   },

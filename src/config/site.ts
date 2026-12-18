@@ -15,6 +15,7 @@ export interface SiteConfig {
   readonly contactEmail: string;
   readonly formEndpoint?: string;
   readonly ctaLabel: string;
+  readonly ctaHref: string;
   readonly navigation: readonly NavItem[];
   readonly legal: {
     readonly companyName: string;
@@ -38,6 +39,7 @@ export const SITE_CONFIG: SiteConfig = {
   domain: "https://example.com",
   contactEmail: "kontakt@example.com",
   ctaLabel: "Kontakt aufnehmen",
+  ctaHref: "/#kontakt",
   navigation: [
     { label: "Leistungen", href: "/#leistungen" },
     { label: "Über uns", href: "/#ueber-uns" },

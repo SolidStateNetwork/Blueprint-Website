@@ -24,9 +24,10 @@ This website compiles into a **100% static output** (`dist/`). It requires no da
      Header always set X-Frame-Options "SAMEORIGIN"
      Header always set Referrer-Policy "strict-origin-when-cross-origin"
      Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+     Header always set Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
 
-     <FilesMatch "\.(?:css|js|woff2|avif|webp|png|jpg|jpeg|svg)$">
-       Header set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#^/_astro/#"
+     <FilesMatch "\.(?:css|js|woff2|woff|ttf|otf|avif|webp|png|jpg|jpeg|svg)$">
+       Header set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#^/(?:_astro|fonts)/#"
      </FilesMatch>
    </IfModule>
    ```
@@ -37,7 +38,7 @@ This website compiles into a **100% static output** (`dist/`). It requires no da
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
 - **Node version:** `24` (pinned via `.nvmrc`)
-- **Headers & Caching:** `public/_headers` (`dist/_headers`) automatically applies baseline security headers and 1-year immutable caching on `/_astro/*` for Cloudflare Pages and Netlify.
+- **Headers & Caching:** `public/_headers` (`dist/_headers`) automatically applies baseline security headers (including CSP) and 1-year immutable caching on `/_astro/*` and `/fonts/*` for Cloudflare Pages and Netlify.
 
 ## Option C: Docker / Reverse Proxy (Any Container Host)
 

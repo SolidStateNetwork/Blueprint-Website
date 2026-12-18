@@ -167,17 +167,15 @@ async function main() {
         const axeTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
         const axeResults = await new AxeBuilder({ page }).withTags(axeTags).analyze();
         const allViolations = [...axeResults.violations];
-        if (route === "/") {
-          await page.evaluate(() => {
-            document.documentElement.dataset.theme = "dark";
-            for (const anim of document.getAnimations({ subtree: true })) {
-              anim.finish();
-            }
-          });
-          const darkAxe = await new AxeBuilder({ page }).withTags(axeTags).analyze();
-          for (const v of darkAxe.violations) {
-            allViolations.push({ ...v, id: `dark:${v.id}` });
+        await page.evaluate(() => {
+          document.documentElement.dataset.theme = "dark";
+          for (const anim of document.getAnimations({ subtree: true })) {
+            anim.finish();
           }
+        });
+        const darkAxe = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+        for (const v of darkAxe.violations) {
+          allViolations.push({ ...v, id: `dark:${v.id}` });
         }
 
         const violations = allViolations.length;
