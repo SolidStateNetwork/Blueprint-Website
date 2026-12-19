@@ -4,6 +4,12 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-010] 2026-12-19 — Distilled SEO/CRO Skill, DACH Industry Archetypes, Schema Graph Hook & Context7 MCP Docs
+
+- **Schema.org `@graph` Extension & Static SEO/CRO Skill (`src/layouts/BaseLayout.astro`, `.agents/skills/site-seo-cro/SKILL.md`):** Added optional typed `schemaNodes?: readonly Record<string, unknown>[]` prop to `BaseLayout.astro` extending the emitted JSON-LD `@graph`, and added canonical `< 12 KB` skill `site-seo-cro` (distilled from `claude-seo` + `marketingskills`) covering cookie-free DACH CRO page flow, metadata budgets, `LocalBusiness`/`Service`/`BreadcrumbList` patterns, and GEO/AEO entity structure.
+- **DACH Archetypes & German Micro-UX (`.agents/skills/site-kickoff/SKILL.md`, `.agents/skills/site-ui/SKILL.md`):** Added 8 npm-verified self-hosted `@fontsource` / `--site-*` DACH industry archetypes (distilled from `ui-ux-pro-max-skill`) in `site-kickoff` plus a `site-seo-cro` cross-reference, and added German compound-word overflow resilience (`hyphens-auto`, `break-words`), `tabular-nums`, `scroll-mt-20`, touch-target separation (`>= 8px`), and forgiving form UX rules in `site-ui`.
+- **User-Scope Context7 MCP Docs & Governance Sync (`docs/ENVIRONMENTS.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `memory/PROJECT_STATE.md`, `skills-lock.json`):** Documented optional zero-secret user-level Context7 MCP setup (`https://mcp.context7.com/mcp` / `npx -y @upstash/context7-mcp`) with `AGENTS.md`/`DESIGN.md` precedence guardrails, synced `site-seo-cro` across routing pointers, and refreshed `skills-lock.json`.
+
 ## [BB-009] 2026-12-18 — Sitemap `noindex` Filter, Header `ctaHref`, Recursive `Sie`/`Du` Launch Guard & Cross-Host CSP/Font Caching
 
 - **SEO, OpenGraph & Header CTA Routing (`astro.config.mjs`, `src/layouts/BaseLayout.astro`, `src/config/site.ts`, `src/pages/index.astro`):** Filtered `noindex` legal/error routes (`/impressum`, `/datenschutz`, `/imprint`, `/privacy`, `/404`) out of `@astrojs/sitemap` (`dist/sitemap-0.xml`) to prevent Google Search Console `noindex`-in-sitemap errors, switched `noindex` meta directive to `noindex, follow`, added `og:site_name` + `og:locale`, and added `SITE_CONFIG.ctaHref` (`"/#kontakt"` default) so desktop/mobile header CTAs route to `ContactSection` instead of forcing raw `mailto:`.

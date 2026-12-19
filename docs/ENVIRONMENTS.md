@@ -35,3 +35,18 @@ Run the responsive (`1440px` + `390px`) and `axe-core` WCAG 2.1 AA verification 
 ```bash
 npm run ui:verify
 ```
+
+## 4. Optional Live Documentation MCP (Context7 — User-Scope Only)
+
+To retrieve version-accurate documentation for **Astro 7**, **Tailwind CSS v4**, **React 19**, and **Playwright** without adding any runtime dependency, package, or API key to client repositories, connect **Context7** (`upstash/context7`) strictly in your **user-level** IDE or CLI configuration:
+
+- **Remote HTTP MCP Server (recommended):** `https://mcp.context7.com/mcp`
+  ```bash
+  claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp
+  ```
+  For higher rate limits, optionally pass a personal `Authorization: Bearer <CONTEXT7_API_KEY>` header stored exclusively in your user-level client config (never inside `.env`, `.agents/`, or git).
+- **Local stdio MCP Server (alternative):**
+  ```bash
+  npx -y @upstash/context7-mcp
+  ```
+- **Governance Guardrail:** Repository rules in `AGENTS.md` and `DESIGN.md` always override generic upstream snippets — map Tailwind v4 examples strictly to `--site-*` tokens and never introduce external Google Fonts CDNs.

@@ -13,6 +13,7 @@ interface Props {
   ogImage?: string;
   locale?: "de-DE" | "en-US";
   alternates?: readonly AlternateLink[];
+  schemaNodes?: readonly Record<string, unknown>[];
   noindex?: boolean;
 }
 
@@ -22,6 +23,7 @@ const {
   ogImage = SITE_CONFIG.ogImage,
   locale = SITE_CONFIG.locale,
   alternates = [],
+  schemaNodes = [],
   noindex = false,
 } = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname, SITE_CONFIG.domain).toString();
@@ -48,6 +50,7 @@ const structuredDataJson = !noindex
           inLanguage: locale,
           publisher: { "@id": `${SITE_CONFIG.domain}/#organization` },
         },
+        ...schemaNodes,
       ],
     }).replace(/</g, "\\u003c")
   : undefined;
