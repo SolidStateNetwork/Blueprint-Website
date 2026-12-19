@@ -55,6 +55,7 @@ Skills live canonically in [`.agents/skills/`](./.agents/skills/) and are pinned
 | Higgsfield / Nano Banana 3 asset pipeline    | `.agents/skills/higgsfield-web-assets/SKILL.md` |
 | Layout, tokens, motion, responsive UI        | `.agents/skills/site-ui/SKILL.md`               |
 | Client website copy & `Sie`/`Du` consistency | `.agents/skills/site-copy-de/SKILL.md`          |
+| Technical SEO, Schema.org JSON-LD, GEO & CRO | `.agents/skills/site-seo-cro/SKILL.md`          |
 
 ## 6. Final Report (Mandatory)
 
