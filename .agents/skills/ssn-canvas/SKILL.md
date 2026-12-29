@@ -18,4 +18,4 @@ Generate zero-CDN standalone SVG architecture diagrams directly via the pure-Blo
 
 1. **Zero external resources:** Generated SVGs contain pure vector primitives with zero external fonts, scripts, or network calls.
 2. **Deterministic output:** Same workspace layout produces identical SVG markup for clean diffing and review.
-3. **Offline-safe:** Runs 100% locally via pure Blood without Node.js, Python, or external diagram services.
+3. **Offline-safe:** Runs 100% locally via pure Blood with zero external runtimes or remote diagram services.

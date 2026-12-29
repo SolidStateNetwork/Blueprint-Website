@@ -8,7 +8,7 @@ test "save, search, read, instinct_upsert, and doctor work on in-memory bsqlite"
         init_schema()?
         let saved = save_memory(SaveArgs {
             title: "Blood Migration",
-            body: "Use pkg/html and bsqlite without Node or Python.",
+            body: "Use pkg/html and bsqlite with zero external runtimes.",
             kind: "decision",
             scope: "project",
             tags: ["blood", "architecture"],

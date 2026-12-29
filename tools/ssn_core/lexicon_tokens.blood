@@ -117,7 +117,7 @@ priv fn has_raw_color_fn(line: str) -> Option<str> {
     .None
 }
 
-priv fn has_tailwind_palette(line: str) -> Option<str> {
+priv fn has_default_palette(line: str) -> Option<str> {
     let palettes: Vec<str> = [
         "bg-slate-", "bg-gray-", "bg-zinc-", "bg-red-", "bg-blue-", "bg-green-",
         "text-slate-", "text-gray-", "text-zinc-", "text-red-", "text-blue-", "text-green-",
@@ -157,7 +157,7 @@ pub fn verify_tokens(root: str) -> AuditResult needs { std.sys.Fs } {
                 }
             }
             if t.starts_with("//") { continue }
-            if has_tailwind_palette(line) is .Some(tok) {
+            if has_default_palette(line) is .Some(tok) {
                 errors.push("$rel:${idx + 1} - Forbidden default palette utility '$tok' (use --site-* tokens).")
             }
             if has_raw_hex_color(line) is .Some(hex) {

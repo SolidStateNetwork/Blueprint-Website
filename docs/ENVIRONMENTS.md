@@ -4,7 +4,7 @@
 
 - **Blood Toolchain:** `anomalyco/blood` `v0.0.26` (bootstrapped and SHA-256 verified via `./ssn bootstrap` into `$HOME/.blood/toolchains/v0.0.26`).
 - **System Compiler:** `clang` (used by Blood native backend; Ubuntu `clang` 18+ or platform equivalent).
-- **Zero Legacy Runtimes:** No Python, Rust, Go, Node.js, npm, or Playwright required. All build, governance, shield, MCP, and launch checks run in pure Blood via `./ssn`.
+- **Single Verified Toolchain:** Zero external scripting runtimes or browser test wrappers required. All build, governance, shield, MCP, CDP audit, and launch checks run in pure Blood via `./ssn`.
 - **Git Hooks:** Activate the versioned secret and governance shield once per clone:
   ```sh
   git config core.hooksPath .githooks

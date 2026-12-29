@@ -1,10 +1,9 @@
 # Milestones (`memory/MILESTONES.md`)
 
-## Template Foundation (Completed — Stand-0 + 100% Blood Migration)
+## Template Foundation (Completed — Stand-0)
 
 - [x] GitHub template repository structured (`SolidStateNetwork/Blueprint-Website`) with `MIT` license
-- [x] Migrated completely to **100% Blood `v0.0.26`** (`workspace.blood`, `package.lock`, `./ssn`, `src/`, `tools/ssn_{core,cli,mcp,audit}/`)
-- [x] Removed all legacy Python, Rust, Go, TypeScript, Node/npm, Astro, React, Tailwind CSS, Playwright, and `.mjs` files
+- [x] 100% **Blood `v0.0.26`** workspace (`workspace.blood`, `package.lock`, `./ssn`, `src/`, `tools/ssn_{core,cli,mcp,audit}/`) with zero external runtime dependencies
 - [x] Official `pkg/html` static generator + native `--site-*` CSS + 12 self-hosted `.woff2` fonts (`public/fonts/`) emitting `dist/`
 - [x] DSGVO starter routes (`/`, `/impressum`, `/datenschutz`, `/404`), primitives, and unprivileged Nginx `Dockerfile` + `docs/HANDOVER.md` ready
 - [x] Pure-Blood governance integrated (`./ssn init --stack blood`, `./ssn doctor`, `./ssn verify-governance`, active `.agents/hooks.json`, `ssn-memory` stdio MCP via `bsqlite`, 11 `ssn-*` subagents, 15 bundled skills incl. `blood-lang`)
