@@ -1,0 +1,31 @@
+{
+  "ssn-guardrails": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node .agents/hooks/ssn-lifecycle.mjs --event=SessionStart --harness=antigravity",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_to_file|write_file|create_file|replace_file_content|multi_replace_file_content|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .agents/hooks/ssn-pre-tool.mjs --harness=antigravity",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node .agents/hooks/ssn-lifecycle.mjs --event=Stop --harness=antigravity",
+        "timeout": 15
+      }
+    ]
+  }
+}

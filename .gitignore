@@ -1,0 +1,45 @@
+# Build outputs
+dist/
+.astro/
+
+# Dependencies
+node_modules/
+
+# Environment and secrets (Zero-Secret Policy)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.higgsfield/
+
+# Test, screenshot, and report artifacts (never commit)
+test-results/
+playwright-report/
+blob-report/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/mcp.json
+!.vscode/settings.json
+
+# Local memory & generated multi-harness projections
+shots/
+.ai/.local/
+.agents/install-state.json
+.agents/rules/
+.claude/
+.cursor/skills/
+.cursor/agents/
+.cursor/rules/stack-*.mdc
+.codex/
+.opencode/
+.github/agents/
+.github/instructions/

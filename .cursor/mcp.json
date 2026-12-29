@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ssn-memory": {
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        ".agents/mcp/ssn-memory-mcp.mjs"
+      ]
+    }
+  }
+}

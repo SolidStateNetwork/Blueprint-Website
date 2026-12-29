@@ -1,0 +1,236 @@
+---
+import "../styles/tokens.css";
+import { SITE_CONFIG } from "../config/site";
+
+export interface AlternateLink {
+  readonly hrefLang: string;
+  readonly href: string;
+}
+
+interface Props {
+  title: string;
+  description?: string;
+  ogImage?: string;
+  locale?: "de-DE" | "en-US";
+  alternates?: readonly AlternateLink[];
+  schemaNodes?: readonly Record<string, unknown>[];
+  noindex?: boolean;
+}
+
+const {
+  title,
+  description = SITE_CONFIG.defaultDescription,
+  ogImage = SITE_CONFIG.ogImage,
+  locale = SITE_CONFIG.locale,
+  alternates = [],
+  schemaNodes = [],
+  noindex = false,
+} = Astro.props;
+const canonicalUrl = new URL(Astro.url.pathname, SITE_CONFIG.domain).toString();
+const ogImageUrl = ogImage ? new URL(ogImage, SITE_CONFIG.domain).toString() : undefined;
+const ogLocale = locale.replace("-", "_");
+const fullTitle = title === SITE_CONFIG.brandName ? title : `${title} | ${SITE_CONFIG.brandName}`;
+const structuredDataJson = !noindex
+  ? JSON.stringify({
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": `${SITE_CONFIG.domain}/#organization`,
+          name: SITE_CONFIG.brandName,
+          url: SITE_CONFIG.domain,
+          email: SITE_CONFIG.contactEmail,
+        },
+        {
+          "@type": "WebSite",
+          "@id": `${SITE_CONFIG.domain}/#website`,
+          url: SITE_CONFIG.domain,
+          name: SITE_CONFIG.brandName,
+          description: SITE_CONFIG.defaultDescription,
+          inLanguage: locale,
+          publisher: { "@id": `${SITE_CONFIG.domain}/#organization` },
+        },
+        ...schemaNodes,
+      ],
+    }).replace(/</g, "\\u003c")
+  : undefined;
+---
+
+<!doctype html>
+<html lang={locale.slice(0, 2)}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    {alternates.map((alt) => (
+      <link
+        rel="alternate"
+        hreflang={alt.hrefLang}
+        href={new URL(alt.href, SITE_CONFIG.domain).toString()}
+      />
+    ))}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {noindex && <meta name="robots" content="noindex, follow" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_CONFIG.brandName} />
+    <meta property="og:locale" content={ogLocale} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    {ogImageUrl && <meta property="og:image" content={ogImageUrl} />}
+    <meta name="twitter:card" content={ogImageUrl ? "summary_large_image" : "summary"} />
+    {ogImageUrl && <meta name="twitter:image" content={ogImageUrl} />}
+    {structuredDataJson && (
+      <script is:inline type="application/ld+json" set:html={structuredDataJson} />
+    )}
+  </head>
+  <body class="min-h-screen flex flex-col bg-site-bg text-site-ink antialiased">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-site-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-site-accent-ink"
+    >
+      Zum Hauptinhalt springen
+    </a>
+
+    <header class="border-b border-site-border bg-site-surface/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <a
+          href="/"
+          class="inline-flex min-h-11 items-center gap-2.5 text-base font-semibold tracking-tight text-site-ink"
+        >
+          <span
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-site-accent font-mono text-xs font-semibold text-site-accent-ink"
+            aria-hidden="true"
+          >
+            {SITE_CONFIG.brandMark}
+          </span>
+          <span>{SITE_CONFIG.brandName}</span>
+        </a>
+
+        <nav
+          aria-label="Hauptnavigation"
+          class="hidden md:flex items-center gap-6 text-sm font-medium"
+        >
+          {SITE_CONFIG.navigation.map((item) => (
+            <a
+              href={item.href}
+              class="inline-flex min-h-11 items-center text-site-ink-muted hover:text-site-ink transition-colors"
+            >
+              {item.label}
+            </a>
+          ))}
+          <a
+            href={SITE_CONFIG.ctaHref}
+            class="inline-flex min-h-11 items-center whitespace-nowrap rounded-md bg-site-accent px-4 py-2 text-site-accent-ink hover:opacity-90 transition-opacity"
+          >
+            {SITE_CONFIG.ctaLabel}
+          </a>
+        </nav>
+
+        <details class="group relative md:hidden" data-mobile-nav>
+          <summary
+            aria-label="Menü öffnen"
+            class="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-md border border-site-border bg-site-surface text-site-ink hover:bg-site-surface-muted transition-colors [&::-webkit-details-marker]:hidden"
+          >
+            <svg
+              class="h-5 w-5 group-open:hidden"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+            <svg
+              class="hidden h-5 w-5 group-open:block"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+            </svg>
+          </summary>
+
+          <nav
+            aria-label="Mobile Navigation"
+            class="absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-site-border bg-site-surface p-3 shadow-lg"
+          >
+            <ul class="flex flex-col gap-1 text-sm font-medium">
+              {SITE_CONFIG.navigation.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    class="flex min-h-11 items-center rounded-md px-3 text-site-ink hover:bg-site-surface-muted transition-colors"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+              <li class="mt-2 border-t border-site-border pt-2">
+                <a
+                  href={SITE_CONFIG.ctaHref}
+                  class="flex min-h-11 items-center justify-center rounded-md bg-site-accent px-4 py-2 font-semibold text-site-accent-ink hover:opacity-90 transition-opacity"
+                >
+                  {SITE_CONFIG.ctaLabel}
+                </a>
+              </li>
+            </ul>
+          </nav>
+        </details>
+      </div>
+    </header>
+
+    <main id="main-content" class="flex-1">
+      <slot />
+    </main>
+
+    <footer class="border-t border-site-border bg-site-surface">
+      <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-site-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p>&copy; {`${new Date().getFullYear()} ${SITE_CONFIG.brandName}.`}</p>
+        <nav aria-label="Rechtliche Hinweise" class="flex flex-wrap items-center gap-5">
+          <a
+            href="/impressum"
+            class="inline-flex min-h-11 items-center hover:text-site-ink transition-colors"
+          >
+            Impressum
+          </a>
+          <a
+            href="/datenschutz"
+            class="inline-flex min-h-11 items-center hover:text-site-ink transition-colors"
+          >
+            Datenschutz
+          </a>
+        </nav>
+      </div>
+    </footer>
+
+    <script is:inline>
+      const mobileNav = document.querySelector("details[data-mobile-nav]");
+      if (mobileNav instanceof HTMLDetailsElement) {
+        mobileNav.addEventListener("click", (event) => {
+          if (event.target instanceof Element && event.target.closest("a")) {
+            mobileNav.open = false;
+          }
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && mobileNav.open) {
+            mobileNav.open = false;
+            mobileNav.querySelector("summary")?.focus();
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
