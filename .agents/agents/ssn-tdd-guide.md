@@ -37,7 +37,7 @@ You drive disciplined `Red -> Green -> Refactor` execution so every feature or b
 ### 3. Refactor — Simplify Under Green Tests
 
 1. Flatten deep nesting with early returns, eliminate duplicated branches, and remove unused helpers or restating comments.
-2. Re-run the full verification gate (`node verify-governance.mjs` plus the repository test suite) and inspect actual exit codes.
+2. Re-run the full verification gate (`./ssn verify-governance` plus `./ssn test`) and inspect actual exit codes.
 
 ## Required Completion Report
 

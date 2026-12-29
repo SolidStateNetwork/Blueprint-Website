@@ -4,6 +4,13 @@ Append-only engineering log (newest entry first). Keep file `<= 650` lines; rota
 
 ---
 
+## [BB-002] 2026-12-29 — Migrate Blueprint: Website to 100% Pure Blood v0.0.26
+
+- **Architecture Migration (ADR-005):** Replaced Astro 7, React 19, Tailwind CSS v4, TypeScript, Node/npm, Playwright, and all `.mjs` tooling with a 100% **Blood `v0.0.26`** workspace (`workspace.blood`, `package.lock` with 11 SHA-256-verified dependencies, root POSIX runner `./ssn`).
+- **Static Website Engine (`src/`):** Rebuilt `/`, `/impressum`, `/datenschutz`, and `/404.html` using official Blood `pkg/html` (`caps: []`), `std.json`, `src/styles/tokens.css`, and compact `src/styles/site.css` (`--site-*` tokens, zero raw color literals). Extracted 12 self-hosted Inter/JetBrains Mono `.woff2` files + `OFL.txt` into `public/fonts/`. Emits SHA-256-hashed `/_blood/site.<sha256-8>.css`, `sitemap.xml`, `robots.txt`, and `_headers`.
+- **Pure-Blood Governance & QA (`tools/`):** Implemented `ssn_core` (parsers, shield hygiene, lexicon/tokens, seam/deps/CI audit, UX validator, harness compiler), `ssn_cli` (verify, init/doctor/clean, kickoff, check-launch, hooks, dev tools), `ssn_mcp` (`ssn-memory` stdio MCP over `bsqlite`), and `ssn_audit` (loopback HTTP static server + RFC 6455 WS Headless Chrome CDP auditor for `1440px`/`390px` light+dark WCAG 2.1 AA).
+- **Governance, Skills & CI:** Added `.agents/skills/blood-lang/` (15 total bundled skills) and `.agents/stacks/blood.md`. Updated `.agents/hooks.json`, `.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `opencode.json`, `.githooks/pre-commit`, `.github/workflows/ci.yml` (40-hex SHA-pinned actions), `Dockerfile`, `docker/nginx.conf`, all 11 subagents, 14 existing skills, roles, rules, and docs. Removed all legacy non-Blood files via `git rm`.
+
 ## [BB-001] 2026-12-29 — Initialize SolidStateNetwork Blueprint: Website
 
 - **Stand-0 Governance Layer (SSN Blueprint v3, Zero-Dependency):** Integrated `init-project.mjs` (`--stack ts`, `--doctor`), `verify-governance.mjs`, active `.agents/hooks.json` guardrails (`.agents/hooks/ssn-*.mjs`), 11 `.agents/lib/ssn-*.mjs` modules, 11 `.agents/agents/ssn-*.md` subagents, 3 roles (`.agents/roles/{architect,founder,pentest}.md`), `.agents/stacks/typescript.md` (covering `**/*.astro`), 5 `.ai/01..05-*.md` placeholder shells, local zero-dependency `ssn-memory` stdio MCP (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `opencode.json`), `MIT` `LICENSE`, and `.npmrc` (`ignore-scripts=true`).

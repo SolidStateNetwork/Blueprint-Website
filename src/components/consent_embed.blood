@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn render_consent_embed(
+    cfg: SiteConfig,
+    src: str,
+    title: str,
+    provider_name: str,
+    aspect_ratio: str,
+    allow: str,
+) -> str {
+    let du = is_informal(cfg)
+    let notice = if du {
+        "Beim Laden dieses externen Inhalts von $provider_name werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer"
+    } else {
+        "Beim Laden dieses externen Inhalts von $provider_name werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer"
+    }
+    let ratio = if aspect_ratio.is_empty() { "16 / 9" } else { aspect_ratio }
+    let perms = if allow.is_empty() { "fullscreen" } else { allow }
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("<div class=\"site-consent-stage\" style=\"aspect-ratio: ${esc_attr(ratio)};\" data-consent-embed data-embed-src=\"${esc_attr(safe_url(src))}\" data-embed-title=\"${esc_attr(title)}\" data-embed-allow=\"${esc_attr(perms)}\">\n")
+    out.push_str("  <div class=\"site-consent-inner\">\n")
+    out.push_str("    <p class=\"site-eyebrow\">${esc(provider_name)}</p>\n")
+    out.push_str("    <p class=\"site-card-title\">${esc(title)}</p>\n")
+    out.push_str("    <p class=\"site-card-text\">${esc(notice)} <a href=\"/datenschutz\">Datenschutzerklärung</a>.</p>\n")
+    out.push_str("    <button type=\"button\" data-consent-trigger class=\"site-btn-primary\">Inhalt von ${esc(provider_name)} laden</button>\n")
+    out.push_str("  </div>\n</div>\n")
+    out.into_str_lossy()
+}
+
+pub fn consent_embed_script() -> str {
+    "document.querySelectorAll('[data-consent-embed]').forEach((c)=>{if(c.dataset.consentBound==='true')return;c.dataset.consentBound='true';const b=c.querySelector('[data-consent-trigger]');b?.addEventListener('click',()=>{const s=c.dataset.embedSrc;if(!s)return;const f=document.createElement('iframe');f.src=s;f.title=c.dataset.embedTitle||'Externer Inhalt';f.allow=c.dataset.embedAllow||'fullscreen';f.loading='lazy';f.referrerPolicy='strict-origin-when-cross-origin';f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups');f.className='site-consent-iframe';f.tabIndex=0;c.replaceChildren(f);f.focus();});});"
+}

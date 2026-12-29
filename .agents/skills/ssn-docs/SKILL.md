@@ -60,4 +60,4 @@ When updating an existing `README.md`:
 - Compare documented scripts, flags, and file trees directly against the repo.
 - Remove references to deleted tools, renamed directories, or unused packages.
 - Verify no internal draft notes, personal filesystem paths, or placeholder values remain.
-- Run Markdown link verification (`node .agents/skills/ssn-dev/scripts/worktree-board.mjs --strict`) after editing.
+- Run Markdown link verification (`./ssn verify-governance`) after editing.

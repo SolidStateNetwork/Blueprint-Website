@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn render_datenschutz_page(cfg: SiteConfig, css_href: str) -> str {
+    let l = cfg.legal.clone()
+    let mail = cfg.contactEmail.clone()
+    let body = std.bytes.Bytes.with_capacity(1536)
+    body.push_str("<article class=\"site-container-narrow site-legal\">\n")
+    body.push_str("  <h1>Datenschutzerklärung</h1>\n")
+    body.push_str("  <p class=\"site-card-text\">DSGVO-Grundgerüst für statische Websites ohne Tracking-Cookies und ohne externe Font-CDNs. Vor dem Go-Live juristisch prüfen und an die tatsächlichen Dienste anpassen.</p>\n")
+    body.push_str("  <section class=\"site-legal-list\">\n")
+    body.push_str("    <div><h2>1. Verantwortliche Stelle</h2><p>${esc(l.companyName)}, ${esc(l.street)}, ${esc(l.postalCodeAndCity)}, ${esc(l.country)}<br>E-Mail: <a href=\"${esc_attr(safe_url("mailto:$mail"))}\">${esc(mail)}</a></p></div>\n")
+    body.push_str("    <div><h2>2. Hosting und Server-Logfiles</h2><p>Diese Website wird als rein statische Anwendung ausgeliefert. Beim Aufruf speichert der Webserver technisch notwendige Zugriffsdaten (z. B. Zeitpunkt, abgerufene Datei, Statuscode) zur Sicherstellung von Betrieb und IT-Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).</p></div>\n")
+    body.push_str("    <div><h2>3. Schriftarten und Cookies</h2><p>Alle Schriftarten sind lokal auf diesem Server eingebunden (Self-Hosting). Es findet keine Verbindung zu Google Fonts oder anderen externen Schrift-CDNs statt. Im Standardzustand setzt diese Website keine Analyse- oder Marketing-Cookies.</p></div>\n")
+    body.push_str("    <div><h2>4. Ihre Rechte</h2><p>Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde.</p></div>\n")
+    body.push_str("  </section>\n</article>\n")
+    let meta = PageMeta {
+        title: "Datenschutz",
+        description: "Datenschutzhinweise gemäß DSGVO.",
+        pathname: "/datenschutz",
+        css_href: css_href.clone(),
+        locale: cfg.locale.clone(),
+        noindex: true,
+    }
+    render_layout(cfg, meta, body.into_str_lossy(), "")
+}

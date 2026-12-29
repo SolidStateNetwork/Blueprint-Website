@@ -55,5 +55,5 @@ Draft an ADR for `.ai/04-decisions.md` **only** when the decision is simultaneou
 
 ### Draft ADR (only if all 3 ADR gates hold)
 - **Context & Trade-Off**: <problem and rejected alternatives>
-- **Decision & Invariants**: <chosen seam and verification gate (`arch-seam-audit.mjs`)>
+- **Decision & Invariants**: <chosen seam and verification gate (`./ssn arch-seam-audit --strict`)>
 ```

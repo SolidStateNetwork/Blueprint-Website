@@ -1,12 +1,15 @@
-# Multi-stage static production image (Traefik-ready & self-hostable)
-FROM node:24-alpine AS builder
+# Multi-stage static production image (Pure Blood v0.0.26 builder -> unprivileged Nginx)
+FROM ubuntu:24.04 AS builder
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    clang \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY . .
-RUN npm run build
+RUN ./ssn bootstrap && ./ssn build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runner
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf

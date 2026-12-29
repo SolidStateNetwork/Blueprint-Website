@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+pub fn bundled_skills() -> Vec<str> {
+    [
+        "blood-lang",
+        "ssn-dev",
+        "ssn-ship",
+        "ssn-security",
+        "ssn-design",
+        "ssn-ux",
+        "ssn-motion",
+        "ssn-visual-audit",
+        "ssn-canvas",
+        "ssn-docs",
+        "site-kickoff",
+        "site-ui",
+        "site-copy-de",
+        "site-seo-cro",
+        "higgsfield-web-assets",
+    ]
+}
+
+pub fn bundled_agents() -> Vec<str> {
+    [
+        "ssn-explorer",
+        "ssn-architect",
+        "ssn-planner",
+        "ssn-tdd-guide",
+        "ssn-build-fixer",
+        "ssn-code-reviewer",
+        "ssn-security-reviewer",
+        "ssn-spec-miner",
+        "ssn-product-skeptic",
+        "ssn-finding-verifier",
+        "ssn-finding-reporter",
+    ]
+}
+
+pub fn supported_harnesses() -> Vec<str> {
+    ["claude", "codex", "opencode", "antigravity", "cursor", "copilot"]
+}
+
+pub fn supported_roles() -> Vec<str> {
+    ["developer", "architect", "founder", "pentest"]
+}
+
+pub fn validate_role_contracts(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let required: Vec<str> = ["architect", "founder", "pentest"]
+    for role in required {
+        let rel = ".agents/roles/$role.md"
+        let .Some(txt) = read_text_opt(std.path.join(root, rel)) else {
+            errors.push("Missing role contract: $rel")
+            continue
+        }
+        let fm = parse_frontmatter_strict(txt)
+        if !fm.ok {
+            for e in fm.errors { errors.push("$rel: $e") }
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+priv fn write_with_parents(full_path: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = match try std.path.parent(full_path) {
+        .Ok(p) => p,
+        .Err(_) => ".",
+    }
+    if !parent.is_empty() && parent != "." {
+        std.sys.Fs.make_dir_all(parent)?
+    }
+    std.sys.write_text(full_path, content)?
+}
+
+priv fn project_claude_skill(raw: str) -> str {
+    let fm = parse_frontmatter_strict(raw)
+    let inv = std.text.ascii_lower_str(fm.data.lookup("invocation") ?? "model")
+    if !fm.ok || inv != "user" {
+        return raw.clone()
+    }
+    let lines = raw.lines()
+    let out = Vec.new<str>()
+    let closed = false
+    for idx in 0..lines.len() {
+        let l = lines[idx].clone()
+        if idx > 0 && !closed && l == "---" {
+            out.push("disable-model-invocation: true")
+            closed = true
+        }
+        if !closed && (l.starts_with("invocation:") || l.starts_with("disable-model-invocation:")) {
+            continue
+        }
+        out.push(l)
+    }
+    "${std.text.join(out, "\n")}\n"
+}
+
+priv fn copy_skill_dir(src_dir: str, dst_dir: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !(std.sys.Fs.exists(src_dir)?) { return () }
+    std.sys.Fs.make_dir_all(dst_dir)?
+    let entries = std.sys.Fs.list(src_dir)?
+    for e in entries {
+        let from_p = std.path.join(src_dir, e.name)
+        let to_p = std.path.join(dst_dir, e.name)
+        if e.kind is .Dir {
+            copy_skill_dir(from_p, to_p)?
+        } else if e.name == "SKILL.md" {
+            let txt = std.sys.Fs.read_text(from_p)?
+            std.sys.write_text(to_p, project_claude_skill(txt))?
+        } else {
+            let bytes = std.sys.Fs.read(from_p)?
+            std.sys.Fs.write(to_p, bytes)?
+        }
+    }
+}
+
+pub fn compile_harnesses(root: str, stack_opt: str, force: bool) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let _ = force
+    let stack = std.text.ascii_lower_str(stack_opt.trim())
+    let use_blood = stack.is_empty() || stack == "auto" || stack == "blood" || stack == "bl" || stack == "all"
+    let blood_pack: Option<str> = if use_blood { read_text_opt(std.path.join(root, ".agents/stacks/blood.md")) } else { .None }
+    let state_lines = Vec.new<str>()
+    let count: u64 = 0u64
+
+    for agent in bundled_agents() {
+        let rel = ".agents/agents/$agent.md"
+        let .Some(raw) = read_text_opt(std.path.join(root, rel)) else { continue }
+        let fm = parse_frontmatter_strict(raw)
+        let desc = fm.data.lookup("description") ?? agent.clone()
+        let tools_raw = fm.data.lookup("tools") ?? ""
+        let can_edit = tools_raw.contains("edit") || tools_raw.contains("shell")
+        let sandbox = if can_edit { "workspace-write" } else { "read-only" }
+
+        let c_md = "---\nname: $agent\ndescription: \"${json_escape(desc)}\"\n---\n\n${fm.body}\n"
+        write_with_parents(std.path.join(root, ".claude/agents/$agent.md"), c_md.clone())?
+        write_with_parents(std.path.join(root, ".cursor/agents/$agent.md"), "---\nname: $agent\ndescription: \"${json_escape(desc)}\"\nreadonly: ${if can_edit { "false" } else { "true" }}\n---\n\n${fm.body}\n")?
+        write_with_parents(std.path.join(root, ".github/agents/$agent.md"), c_md.clone())?
+        write_with_parents(std.path.join(root, ".opencode/agents/$agent.md"), "---\ndescription: \"${json_escape(desc)}\"\nmode: subagent\npermission:\n  edit: ${if tools_raw.contains("edit") { "allow" } else { "deny" }}\n  bash: ${if tools_raw.contains("shell") { "ask" } else { "deny" }}\n---\n\n${fm.body}\n")?
+        write_with_parents(std.path.join(root, ".codex/agents/$agent.toml"), "sandbox_mode = \"$sandbox\"\n\ndeveloper_instructions = \"\"\"\n${fm.body}\n\"\"\"\n")?
+        state_lines.push(".claude/agents/$agent.md:${sha256_hex(c_md)}")
+        count += 5u64
+    }
+
+    if blood_pack is .Some(pack_raw) {
+        let fm = parse_frontmatter_strict(pack_raw)
+        let desc = fm.data.lookup("description") ?? "Blood v0.0.26 stack rules"
+        let claude_rule = "---\npaths:\n  - \"**/*.blood\"\n  - \"**/package.blood\"\n  - \"**/workspace.blood\"\n---\n\n${fm.body}\n"
+        let agy_rule = "---\ndescription: \"${json_escape(desc)}\"\ntrigger: glob\nglobs:\n  - \"**/*.blood\"\n  - \"**/package.blood\"\n  - \"**/workspace.blood\"\n---\n\n${fm.body}\n"
+        let cursor_rule = "---\ndescription: \"${json_escape(desc)}\"\nglobs: [\"**/*.blood\",\"**/package.blood\",\"**/workspace.blood\"]\nalwaysApply: false\n---\n\n${fm.body}\n"
+        let copilot_rule = "---\napplyTo: \"**/*.blood,**/package.blood,**/workspace.blood\"\n---\n\n${fm.body}\n"
+        write_with_parents(std.path.join(root, ".claude/rules/stack-blood.md"), claude_rule)?
+        write_with_parents(std.path.join(root, ".agents/rules/stack-blood.md"), agy_rule)?
+        write_with_parents(std.path.join(root, ".cursor/rules/stack-blood.mdc"), cursor_rule)?
+        write_with_parents(std.path.join(root, ".github/instructions/stack-blood.instructions.md"), copilot_rule)?
+        count += 4u64
+    }
+
+    let claude_hooks = "{\n  \"hooks\": {\n    \"SessionStart\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"./ssn hook lifecycle --event=SessionStart --harness=claude\"}]}],\n    \"PreToolUse\": [{\"matcher\": \"Bash|Write|Edit|MultiEdit\", \"hooks\": [{\"type\": \"command\", \"command\": \"./ssn hook pre-tool --harness=claude\"}]}],\n    \"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"./ssn hook lifecycle --event=Stop --harness=claude\"}]}]\n  }\n}\n"
+    write_with_parents(std.path.join(root, ".claude/settings.json"), claude_hooks)?
+    write_with_parents(std.path.join(root, ".codex/config.toml"), "[features]\nmulti_agent = true\n\n[agents]\nmax_threads = 6\nmax_depth = 1\n")?
+
+    for skill in bundled_skills() {
+        let src = std.path.join(root, ".agents/skills/$skill")
+        let dst = std.path.join(root, ".claude/skills/$skill")
+        copy_skill_dir(src, dst)?
+    }
+
+    let state_json = "{\"schemaVersion\":\"ssn.install-state.v2\",\"stack\":\"blood\",\"entries\":${state_lines.len()}}\n"
+    write_with_parents(std.path.join(root, ".agents/install-state.json"), state_json)?
+    count
+}

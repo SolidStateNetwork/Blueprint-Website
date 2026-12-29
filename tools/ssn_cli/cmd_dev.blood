@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+pub fn cmd_repo_map(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let manifests = ssn_core.collect_workspace_manifests(".")
+    let skills = ssn_core.bundled_skills()
+    let agents = ssn_core.bundled_agents()
+    if as_json {
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\n  \"toolchain\": \"blood-0.0.26\",\n  \"packages\": [")
+        for i in 0..manifests.len() {
+            if i > 0u64 { out.push_str(", ") }
+            out.push_str("\"${ssn_core.json_escape(manifests[i].name)}\"")
+        }
+        out.push_str("],\n  \"skills\": [")
+        for i in 0..skills.len() {
+            if i > 0u64 { out.push_str(", ") }
+            out.push_str("\"${ssn_core.json_escape(skills[i])}\"")
+        }
+        out.push_str("],\n  \"agents\": ${agents.len()}\n}\n")
+        let _ = try std.sys.Stdio.write_out(out.view_of())
+        return 0u8
+    }
+    std.sys.Stdio.eprintln("Blood 0.0.26 workspace — ${manifests.len()} packages, ${skills.len()} skills, ${agents.len()} subagents")
+    for m in manifests {
+        std.sys.Stdio.eprintln("  - ${m.name} (${m.rel_path})")
+    }
+    0u8
+}
+
+pub fn cmd_diff_review(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process } {
+    let staged = args.contains("--staged")
+    let cmd = std.sys.command("git")
+    cmd.args = if staged { ["diff", "--cached", "--stat"] } else { ["diff", "--stat"] }
+    let res: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if res is .Some(out) {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str(out.stdout))
+        return 0u8
+    }
+    std.sys.Stdio.eprintln("WARN: git diff unavailable")
+    if args.contains("--strict") { 1u8 } else { 0u8 }
+}
+
+pub fn cmd_worktree_board(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["worktree", "list"]
+    let res: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if res is .Some(out) {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str(out.stdout))
+        return 0u8
+    }
+    std.sys.Stdio.eprintln("WARN: git worktree list unavailable")
+    if args.contains("--strict") { 1u8 } else { 0u8 }
+}
+
+pub fn cmd_eval_routing() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let skills = ssn_core.bundled_skills()
+    let missing: u64 = 0u64
+    for s in skills {
+        if !ssn_core.exists_quiet(".agents/skills/$s/SKILL.md") {
+            std.sys.Stdio.eprintln("ERROR: missing skill entrypoint .agents/skills/$s/SKILL.md")
+            missing += 1u64
+        }
+    }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("OK: verified ${skills.len()} bundled skill routes ($missing missing).\n"))
+    if missing == 0u64 { 0u8 } else { 1u8 }
+}
+
+pub fn cmd_spring_tokens(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let _ = args
+    let css = ":root {\n  --ssn-spring-snappy: cubic-bezier(0.2, 0.9, 0.25, 1);\n  --ssn-spring-gentle: cubic-bezier(0.22, 1, 0.36, 1);\n  --ssn-duration-fast: 160ms;\n  --ssn-duration-base: 260ms;\n}\n"
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(css))
+    0u8
+}
+
+pub fn cmd_diagram_svg(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let title = if args.len() > 0u64 { args[0].clone() } else { "Blueprint-Website (Blood v0.0.26)" }
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 160\" role=\"img\" aria-label=\"${ssn_core.json_escape(title)}\">\n  <rect width=\"640\" height=\"160\" rx=\"12\" fill=\"#fafafa\" stroke=\"#e4e4e7\"/>\n  <text x=\"32\" y=\"88\" font-family=\"Inter, system-ui, sans-serif\" font-size=\"18\" font-weight=\"600\" fill=\"#121212\">$title</text>\n</svg>\n"
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(svg))
+    0u8
+}

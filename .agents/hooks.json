@@ -4,8 +4,8 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "node .agents/hooks/ssn-lifecycle.mjs --event=SessionStart --harness=antigravity",
-        "timeout": 10
+        "command": "./ssn hook lifecycle --event=SessionStart --harness=antigravity",
+        "timeout": 30
       }
     ],
     "PreToolUse": [
@@ -14,8 +14,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .agents/hooks/ssn-pre-tool.mjs --harness=antigravity",
-            "timeout": 10
+            "command": "./ssn hook pre-tool --harness=antigravity",
+            "timeout": 30
           }
         ]
       }
@@ -23,8 +23,8 @@
     "Stop": [
       {
         "type": "command",
-        "command": "node .agents/hooks/ssn-lifecycle.mjs --event=Stop --harness=antigravity",
-        "timeout": 15
+        "command": "./ssn hook lifecycle --event=Stop --harness=antigravity",
+        "timeout": 30
       }
     ]
   }

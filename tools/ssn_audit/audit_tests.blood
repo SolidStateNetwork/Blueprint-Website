@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_audit
+
+test "discover_routes orders root first and 404 last in MemFs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("dist/impressum")?
+        std.sys.Fs.make_dir_all("dist/datenschutz")?
+        std.sys.write_text("dist/index.html", "<h1>Home</h1>")?
+        std.sys.write_text("dist/impressum/index.html", "<h1>Impressum</h1>")?
+        std.sys.write_text("dist/datenschutz/index.html", "<h1>Datenschutz</h1>")?
+        std.sys.write_text("dist/404.html", "<h1>404</h1>")?
+        let routes = discover_routes("dist")
+        assert routes.len() == 4u64
+        assert routes[0] == "/"
+        assert routes[3] == "/404"
+    }
+}
+
+test "resolve_dist_file blocks traversal and resolves clean URLs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("dist/impressum")?
+        std.sys.write_text("dist/impressum/index.html", "<h1>OK</h1>")?
+        assert resolve_dist_file("dist", "/impressum") is .Some(_)
+        assert resolve_dist_file("dist", "/../secret") is .None
+        assert resolve_dist_file("dist", "/missing") is .None
+    }
+}
+
+test "mime_type_for returns accurate MIME types including wasm and woff2" {
+    assert mime_type_for("site.wasm") == "application/wasm"
+    assert mime_type_for("inter.woff2") == "font/woff2"
+    assert mime_type_for("index.html").starts_with("text/html")
+}

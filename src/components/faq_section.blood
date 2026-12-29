@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn render_faq_section(
+    id: str,
+    locale: str,
+    entries: Vec<FaqEntry>,
+    emit_json_ld: bool,
+) -> str {
+    let filtered = Vec.new<FaqEntry>()
+    for item in entries {
+        if item.locale == locale {
+            filtered.push(item.clone())
+        }
+    }
+    if filtered.is_empty() {
+        return ""
+    }
+    filtered.sort_by { a, b =>
+        if a.order < b.order {
+            .Less
+        } else if a.order > b.order {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let heading = if locale == "en-US" { "Frequently Asked Questions" } else { "Häufige Fragen" }
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_str("<section id=\"${esc_attr(id)}\" class=\"site-section\">\n")
+    out.push_str("  <div class=\"site-container\">\n    <div class=\"site-faq-wrap\">\n")
+    out.push_str("      <h2 class=\"text-fluid-section\">${esc(heading)}</h2>\n")
+    out.push_str("      <div class=\"site-faq-list\">\n")
+    for item in filtered {
+        out.push_str("        <details class=\"site-faq-item\">\n")
+        out.push_str("          <summary class=\"site-faq-summary\"><span>${esc(item.question)}</span>")
+        out.push_str("<svg class=\"site-faq-chevron\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg></summary>\n")
+        out.push_str("          <p class=\"site-faq-answer\">${esc(item.answer)}</p>\n")
+        out.push_str("        </details>\n")
+    }
+    out.push_str("      </div>\n    </div>\n  </div>\n")
+    if emit_json_ld {
+        out.push_str("  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"mainEntity\":[")
+        let first = true
+        for item in filtered {
+            if !first { out.push_str(",") }
+            first = false
+            out.push_str("{\"@type\":\"Question\",\"name\":\"${esc_json_str(item.question)}\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"${esc_json_str(item.answer)}\"}}")
+        }
+        out.push_str("]}</script>\n")
+    }
+    out.push_str("</section>\n")
+    out.into_str_lossy()
+}

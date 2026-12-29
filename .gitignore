@@ -1,9 +1,7 @@
 # Build outputs
 dist/
-.astro/
-
-# Dependencies
-node_modules/
+target/
+.blood-*/
 
 # Environment and secrets (Zero-Secret Policy)
 .env
@@ -15,12 +13,7 @@ node_modules/
 
 # Test, screenshot, and report artifacts (never commit)
 test-results/
-playwright-report/
-blob-report/
-
-# Python caches
-__pycache__/
-*.py[cod]
+shots/
 
 # OS / Editor files
 .DS_Store
@@ -31,7 +24,6 @@ Thumbs.db
 !.vscode/settings.json
 
 # Local memory & generated multi-harness projections
-shots/
 .ai/.local/
 .agents/install-state.json
 .agents/rules/

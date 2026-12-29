@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_mcp
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct MemoryRecord {
+    pub id: str
+    pub kind: str
+    pub scope: str
+    pub title: str
+    pub body: str
+    pub tags: str
+    pub source_harness: str
+    pub status: str
+    pub created_at: i64
+    pub updated_at: i64
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct InstinctRecord {
+    pub id: str
+    pub trigger_text: str
+    pub action_text: str
+    pub domain: str
+    pub confidence: f64
+    pub evidence_count: i64
+    pub status: str
+    pub updated_at: i64
+}
+
+@derive(std.Json)
+pub struct SaveArgs {
+    pub title: str
+    pub body: str
+    pub kind: str = "note"
+    pub scope: str = "project"
+    pub tags: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct SearchArgs {
+    pub query: str = ""
+    pub kind: str = ""
+    pub scope: str = ""
+    pub limit: i64 = 10
+}
+
+@derive(std.Json)
+pub struct ReadArgs {
+    pub id: str
+}
+
+@derive(std.Json)
+pub struct InstinctArgs {
+    pub id: str
+    pub trigger: str
+    pub action: str
+    pub domain: str = "general"
+    pub outcome: str = "confirm"
+}
+
+pub fn init_schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', source_harness TEXT NOT NULL DEFAULT 'ssn', status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS instincts (id TEXT PRIMARY KEY, trigger_text TEXT NOT NULL, action_text TEXT NOT NULL, domain TEXT NOT NULL DEFAULT 'general', confidence REAL NOT NULL, evidence_count INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'candidate', updated_at INTEGER NOT NULL);")?
+}
+
+priv fn now_unix_s() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1_000_000_000i64
+}
+
+priv fn make_mem_id(title: str, body: str, ts: i64) -> str {
+    let digest = ssn_core.sha256_hex("$ts|$title|$body")
+    let short = if digest.len() >= 16u64 { digest[0..16].clone() } else { digest }
+    "mem_$short"
+}
+
+pub fn save_memory(args: SaveArgs) -> Result<MemoryRecord, str> needs { sql.Db, std.sys.Clock } {
+    let check = ssn_core.sanitize_memory_payload("${args.title}\n${args.body}")
+    if !check.errors.is_empty() {
+        return .Err("Memory payload rejected: ${std.text.join(check.errors, "; ")}")
+    }
+    let ts = now_unix_s()
+    let id = make_mem_id(args.title, args.body, ts)
+    let tags_json = std.json.encode(args.tags)
+    let q = sql"INSERT INTO memories(id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at) VALUES($id, ${args.kind}, ${args.scope}, ${args.title}, ${args.body}, $tags_json, ${"ssn"}, ${"active"}, $ts, $ts) RETURNING id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at"
+    let rec: Option<MemoryRecord> = try q.returning_one<MemoryRecord>()
+    match rec {
+        .Some(r) => .Ok(r),
+        .None => .Err("Failed to insert memory record"),
+    }
+}
+
+priv fn score_record(rec: MemoryRecord, terms: Vec<str>) -> u64 {
+    if terms.is_empty() { return 1u64 }
+    let hay_title = std.text.ascii_lower_str(rec.title)
+    let hay_body = std.text.ascii_lower_str(rec.body)
+    let hay_tags = std.text.ascii_lower_str(rec.tags)
+    let score: u64 = 0u64
+    for t in terms {
+        if t.is_empty() { continue }
+        if hay_title.contains(t) { score += 4u64 }
+        if hay_tags.contains(t) { score += 3u64 }
+        if hay_body.contains(t) { score += 1u64 }
+    }
+    score
+}
+
+pub fn search_memories(args: SearchArgs) -> Result<Vec<MemoryRecord>, str> needs { sql.Db } {
+    let all_res: Option<Vec<MemoryRecord>> = try sql"SELECT id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at FROM memories WHERE status = 'active' ORDER BY updated_at DESC".query_as<MemoryRecord>()
+    let .Some(rows) = all_res else {
+        return .Err("Failed to query memories")
+    }
+    let terms = std.text.ascii_lower_str(args.query.trim()).split(" ")
+    let scored = Vec.new<(u64, MemoryRecord)>()
+    for r in rows {
+        if !args.kind.is_empty() && r.kind != args.kind { continue }
+        if !args.scope.is_empty() && r.scope != args.scope { continue }
+        let sc = score_record(r, terms)
+        if args.query.trim().is_empty() || sc > 0u64 {
+            scored.push((sc, r.clone()))
+        }
+    }
+    scored.sort_by { a, b =>
+        if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal }
+    }
+    let max_n: u64 = if args.limit <= 0i64 { 10u64 } else if args.limit > 100i64 { 100u64 } else { args.limit.to_u64() }
+    let out = Vec.new<MemoryRecord>()
+    for item in scored {
+        if out.len() >= max_n { break () }
+        out.push(item.1.clone())
+    }
+    .Ok(out)
+}
+
+pub fn read_memory(id: str) -> Result<Option<MemoryRecord>, str> needs { sql.Db } {
+    let res: Option<Option<MemoryRecord>> = try sql"SELECT id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at FROM memories WHERE id = $id".query_opt<MemoryRecord>()
+    match res {
+        .Some(opt) => .Ok(opt),
+        .None => .Err("Failed to read memory record"),
+    }
+}
+
+pub fn upsert_instinct(args: InstinctArgs) -> Result<InstinctRecord, str> needs { sql.Db, std.sys.Clock } {
+    let check = ssn_core.sanitize_memory_payload("${args.trigger}\n${args.action}")
+    if !check.errors.is_empty() {
+        return .Err("Instinct payload rejected: ${std.text.join(check.errors, "; ")}")
+    }
+    let ts = now_unix_s()
+    let delta = if args.outcome == "contradict" { -0.15 } else { 0.1 }
+    let existing_res: Option<Option<InstinctRecord>> = try sql"SELECT id, trigger_text, action_text, domain, confidence, evidence_count, status, updated_at FROM instincts WHERE id = ${args.id}".query_opt<InstinctRecord>()
+    let prev = match existing_res {
+        .Some(opt) => opt,
+        .None => { return .Err("Failed to query instinct") }
+    }
+    let conf = match prev {
+        .Some(p) => {
+            let next = p.confidence + delta
+            if next < 0.05 { 0.05 } else if next > 0.99 { 0.99 } else { next }
+        }
+        .None => if args.outcome == "contradict" { 0.35 } else { 0.6 },
+    }
+    let count = match prev { .Some(p) => p.evidence_count + 1i64, .None => 1i64 }
+    let status = if conf >= 0.7 { "active" } else { "candidate" }
+    let q = sql"INSERT INTO instincts(id, trigger_text, action_text, domain, confidence, evidence_count, status, updated_at) VALUES(${args.id}, ${args.trigger}, ${args.action}, ${args.domain}, $conf, $count, $status, $ts) ON CONFLICT(id) DO UPDATE SET trigger_text = excluded.trigger_text, action_text = excluded.action_text, domain = excluded.domain, confidence = excluded.confidence, evidence_count = excluded.evidence_count, status = excluded.status, updated_at = excluded.updated_at RETURNING id, trigger_text, action_text, domain, confidence, evidence_count, status, updated_at"
+    let saved: Option<InstinctRecord> = try q.returning_one<InstinctRecord>()
+    match saved {
+        .Some(r) => .Ok(r),
+        .None => .Err("Failed to upsert instinct"),
+    }
+}
+
+pub fn memory_doctor_json() -> str needs { sql.Db } {
+    let mc_opt: Option<i64> = try sql"SELECT count(*) FROM memories".scalar<i64>()
+    let ic_opt: Option<i64> = try sql"SELECT count(*) FROM instincts".scalar<i64>()
+    let mc = mc_opt ?? 0i64
+    let ic = ic_opt ?? 0i64
+    "{\"ok\":true,\"engine\":\"bsqlite\",\"memoryCount\":$mc,\"instinctCount\":$ic}"
+}

@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+priv fn read_stdin_bounded(max_bytes: u64) -> str needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+    while out.len() < max_bytes {
+        chunk.clear()
+        let got: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
+        match got {
+            .Some(n) => {
+                if n == 0u64 { break () }
+                out.push_bytes(chunk.view_of())
+            }
+            .None => { break () }
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn flag_value(args: Vec<str>, name: str) -> str {
+    let prefix = "$name="
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a.starts_with(prefix) {
+            return a[prefix.len()..a.len()].clone()
+        }
+        if a == name && i + 1u64 < args.len() {
+            return args[i + 1u64].clone()
+        }
+        i += 1
+    }
+    ""
+}
+
+priv fn extract_json_str_field(json: str, field: str) -> str {
+    let needle = "\"$field\""
+    let found: Option<u64> = try json.find(needle)
+    let .Some(idx) = found else { return "" }
+    let after_key = json[(idx + needle.len())..json.len()].trim()
+    if !after_key.starts_with(":") { return "" }
+    let val = after_key[1..after_key.len()].trim()
+    if !val.starts_with("\"") { return "" }
+    let b: [u8] = val
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' { return out.into_str_lossy() }
+        if c == '\\' && i + 1u64 < b.len() {
+            i += 1
+            let esc = b[i]
+            if esc == 'n' { out.push_byte('\n') }
+            else if esc == 'r' { out.push_byte('\r') }
+            else if esc == 't' { out.push_byte('\t') }
+            else { out.push_byte(esc) }
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+pub fn check_shell_guard(cmd: str) -> Option<str> {
+    let low = std.text.ascii_lower_str(cmd)
+    if low.contains("git ") {
+        if (low.contains(" commit ") || low.ends_with(" commit"))
+            && (low.contains("--no-verify") || low.contains(" -n ") || low.ends_with(" -n"))
+        {
+            return .Some("Bypassing Git commit hooks (--no-verify / -n) is blocked.")
+        }
+        if low.contains("core.hookspath") || low.contains("include.path") {
+            return .Some("Overriding Git hooks configuration is blocked.")
+        }
+        if low.contains(" push ") && (low.contains("--force") || low.contains(" -f ") || low.ends_with(" -f")) {
+            if low.contains(" main") || low.contains(" master") || (!low.contains(" origin ") && !low.contains("upstream")) {
+                return .Some("Force-pushing to main/master (or unbounded git push --force) is blocked.")
+            }
+        }
+        if low.contains(" reset ") && low.contains("--hard") {
+            return .Some("Destructive git reset --hard is blocked.")
+        }
+        if low.contains(" clean ") && (low.contains("-f") || low.contains("--force")) && !low.contains("--dry-run") {
+            return .Some("Destructive git clean -f/-fd is blocked.")
+        }
+    }
+    if low.contains("rm ") && (low.contains("-rf ") || low.contains("-fr ") || low.contains(" -r ")) {
+        let bad_targets: Vec<str> = [" /", " /*", " ~", " ~/*", " $$home", " $${home}", " .", " .."]
+        for bt in bad_targets {
+            if low.ends_with(bt) || low.contains("$bt ") || low.contains("$bt;") {
+                return .Some("Destructive recursive delete target is blocked.")
+            }
+        }
+    }
+    .None
+}
+
+priv fn emit_pre_tool(harness: str, denied: bool, reason: str) -> u8 needs { std.sys.Stdio } {
+    if harness == "antigravity" {
+        let payload = if denied {
+            "{\"decision\":\"deny\",\"reason\":\"${ssn_core.json_escape(reason)}\"}\n"
+        } else {
+            "{\"decision\":\"allow\"}\n"
+        }
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str(payload))
+        return 0u8
+    }
+    if denied {
+        std.sys.Stdio.eprintln("[SSN Hook] $reason")
+        return 2u8
+    }
+    0u8
+}
+
+pub fn cmd_hook(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } {
+    let sub = if args.len() > 0u64 { args[0].clone() } else { "pre-tool" }
+    let harness_raw = flag_value(args.clone(), "--harness")
+    let harness = if harness_raw == "antigravity" { "antigravity" } else { "claude" }
+    let env_enabled = std.text.ascii_lower_str(std.sys.Env.var("SSN_HOOKS_ENABLED") ?? "true")
+    let env_prof = std.text.ascii_lower_str(std.sys.Env.var("SSN_HOOK_PROFILE") ?? "standard")
+    if env_enabled == "0" || env_enabled == "false" || env_enabled == "off" || env_prof == "off" {
+        return emit_pre_tool(harness, false, "")
+    }
+    let stdin_raw = read_stdin_bounded(1048576u64)
+    if sub == "pre-tool" {
+        let cmd_a = extract_json_str_field(stdin_raw, "CommandLine")
+        let cmd_b = if cmd_a.is_empty() { extract_json_str_field(stdin_raw, "command") } else { cmd_a }
+        if !cmd_b.is_empty() {
+            if check_shell_guard(cmd_b) is .Some(reason) {
+                return emit_pre_tool(harness, true, reason)
+            }
+        }
+        let mode = std.text.ascii_lower_str(std.sys.Env.var("SSN_MODE") ?? "dev")
+        let target = extract_json_str_field(stdin_raw, "TargetFile")
+        let target_b = if target.is_empty() { extract_json_str_field(stdin_raw, "file_path") } else { target }
+        if mode == "research" && !target_b.is_empty() {
+            return emit_pre_tool(harness, true, "File modifications are blocked while SSN_MODE=research is active.")
+        }
+        return emit_pre_tool(harness, false, "")
+    }
+    let event = flag_value(args, "--event")
+    if event == "SessionStart" {
+        if harness == "antigravity" {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{}\n"))
+        }
+        return 0u8
+    }
+    // Stop event: scan modified tracked files via git status --porcelain
+    let git_cmd = std.sys.command("git")
+    git_cmd.args = ["status", "--porcelain"]
+    let status_out: Option<std.sys.Output> = try std.sys.Process.run(git_cmd)
+    let findings = Vec.new<str>()
+    if status_out is .Some(out) {
+        let txt = out.stdout
+        for line in txt.lines() {
+            if line.len() < 4u64 { continue }
+            let code = line[0..2].clone()
+            if code.contains("D") { continue }
+            let rel = line[3..line.len()].trim()
+            if rel.is_empty() || rel.starts_with(".ai/.local/") || rel == ".env" || rel.starts_with(".env.") { continue }
+            if ssn_core.read_text_opt(rel) is .Some(content) {
+                let ext = ssn_core.ext_lower(rel)
+                let is_code = ext == ".blood" || ext == ".sh"
+                let res = ssn_core.scan_text_hygiene(content, ext == ".md", is_code, 300u64)
+                for err in res.errors {
+                    findings.push("$rel: $err")
+                }
+            }
+            if findings.len() >= 5u64 { break () }
+        }
+    }
+    if findings.is_empty() {
+        if harness == "antigravity" {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{\"decision\":\"allow\"}\n"))
+        }
+        return 0u8
+    }
+    let summary = ssn_core.json_escape(std.text.join(findings, "; "))
+    if harness == "antigravity" {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{\"decision\":\"continue\",\"reason\":\"SSN Stop hygiene check: $summary\"}\n"))
+    } else {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{\"decision\":\"block\",\"reason\":\"SSN Stop hygiene check: $summary\"}\n"))
+    }
+    0u8
+}

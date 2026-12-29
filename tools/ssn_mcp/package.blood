@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+Package {
+    name: "ssn_mcp"
+    src: "."
+    entry: "ssn_mcp.main"
+    deps: [
+        Dep { name: "ssn_core", caps: [.Fs, .Env, .Clock] }
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+    ]
+    caps: [.Fs, .Stdio, .Env, .Clock, .Random]
+    test_caps: [.Fs, .Clock]
+}

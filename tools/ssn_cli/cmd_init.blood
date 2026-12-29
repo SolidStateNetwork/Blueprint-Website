@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+priv fn run_version_cmd(bin: str, arg: str) -> StringStatus needs { std.sys.Process } {
+    let c = std.sys.command(bin)
+    c.args = [arg.clone()]
+    let res: Option<std.sys.Output> = try std.sys.Process.run(c)
+    match res {
+        .Some(out) => {
+            let txt = out.stdout.trim()
+            let first = txt.lines()
+            let line = if first.len() > 0u64 { first[0].clone() } else { txt }
+            StringStatus { ok: true, value: line }
+        }
+        .None => StringStatus { ok: false, value: "missing" },
+    }
+}
+
+struct StringStatus {
+    ok: bool
+    value: str
+}
+
+priv fn find_browser_bin() -> str needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("CHROME_PATH") is .Some(p) {
+        if !p.trim().is_empty() && ssn_core.exists_quiet(p) { return p }
+    }
+    let candidates: Vec<str> = [
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/snap/bin/chromium",
+    ]
+    for c in candidates {
+        if ssn_core.exists_quiet(c) { return c.clone() }
+    }
+    "not detected"
+}
+
+pub fn cmd_doctor() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } {
+    let blood = run_version_cmd("blood", "--version")
+    let blood_fallback = if blood.ok { blood } else { run_version_cmd("${std.sys.Env.var("HOME") ?? ""}/.blood/bin/blood", "--version") }
+    let clang = run_version_cmd("clang", "--version")
+    let git = run_version_cmd("git", "--version")
+    let gh = run_version_cmd("gh", "--version")
+    let browser = find_browser_bin()
+    let cfgs: Vec<str> = [".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json", "opencode.json", ".agents/hooks.json"]
+    let bad_json = Vec.new<str>()
+    for rel in cfgs {
+        match ssn_core.read_text_opt(rel) {
+            .Some(raw) => {
+                let chk = ssn_core.check_json_no_duplicates(raw, rel)
+                if !chk.ok { bad_json.push(chk.error) }
+            }
+            .None => bad_json.push("$rel (missing)"),
+        }
+    }
+    let det = ssn_core.detect_project_stack(".")
+    let ok = blood_fallback.ok && clang.ok && git.ok && bad_json.is_empty()
+    let json = "{\n  \"ok\": ${if ok { "true" } else { "false" }},\n  \"blood\": \"${ssn_core.json_escape(blood_fallback.value)}\",\n  \"clang\": \"${ssn_core.json_escape(clang.value)}\",\n  \"git\": \"${ssn_core.json_escape(git.value)}\",\n  \"gh\": \"${ssn_core.json_escape(gh.value)}\",\n  \"browser\": \"${ssn_core.json_escape(browser)}\",\n  \"stacks\": [\"${std.text.join(det.stacks, "\",\"")}\"],\n  \"invalidJsonCount\": ${bad_json.len()}\n}\n"
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(json))
+    if !ok {
+        for b in bad_json { std.sys.Stdio.eprintln("ERROR: $b") }
+        return 1u8
+    }
+    0u8
+}
+
+pub fn cmd_init(args: Vec<str>, force: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    let stack = flag_value(args, "--stack")
+    let active_stack = if stack.is_empty() { "blood" } else { stack }
+    try {
+        let count = ssn_core.compile_harnesses(".", active_stack, force)?
+        let gc = std.sys.command("git")
+        gc.args = ["config", "core.hooksPath", ".githooks"]
+        let _: Option<std.sys.Output> = try std.sys.Process.run(gc)
+        std.sys.Stdio.eprintln("OK: projected $count harness artifacts for stack '$active_stack' and mirrored ${ssn_core.bundled_skills().len()} skills.")
+        0u8
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("ERROR: init failed (I/O error)")
+            1u8
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("ERROR: init failed (UTF-8 error)")
+            1u8
+        }
+    }
+}
+
+priv fn rm_dir_recursive(path: str) needs { std.sys.Fs } {
+    if !ssn_core.exists_quiet(path) { return () }
+    if (try std.sys.Fs.list(path)) is .Ok(entries) {
+        for e in entries {
+            let child = std.path.join(path, e.name)
+            if e.kind is .Dir {
+                rm_dir_recursive(child)
+            } else {
+                let _ = try std.sys.Fs.remove(child)
+            }
+        }
+        let _ = try std.sys.Fs.remove(path)
+    } else {
+        let _ = try std.sys.Fs.remove(path)
+    }
+}
+
+pub fn cmd_clean() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let dirs: Vec<str> = [
+        ".claude", ".codex", ".opencode", ".agents/rules",
+        ".cursor/skills", ".cursor/agents", ".github/agents", ".github/instructions",
+    ]
+    for d in dirs {
+        rm_dir_recursive(d)
+    }
+    let files: Vec<str> = [".agents/install-state.json", ".cursor/rules/stack-blood.mdc"]
+    for f in files {
+        if ssn_core.exists_quiet(f) {
+            let _ = try std.sys.Fs.remove(f)
+        }
+    }
+    std.sys.Stdio.eprintln("OK: cleaned generated harness projections.")
+    0u8
+}

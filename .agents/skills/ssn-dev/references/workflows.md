@@ -1,52 +1,42 @@
 # SSN Development Reference Workflows
 
-Companion playbook for `ssn-dev`.
+Companion playbook for `ssn-dev` in the 100% Blood `v0.0.26` workspace.
 
 ## 1. L0-L3 Proportional Planning Matrix
 
-| Level | Scope | Required Pre-Edit Alignment | Verification Gate |
-| --- | --- | --- | --- |
-| **L0** | Read-only trace, audit, research | State question and target modules | Cite exact files, lines, and command outputs |
-| **L1** | Single-module localized fix | 1-2 line contract summary inline | Targeted test plus `verify-governance.mjs` |
-| **L2** | Multi-file feature, fix, or refactor | Socratic frontier check + tracer-bullet slice DAG | Full suite, `diff-review.mjs`, and `arch-seam-audit.mjs` |
-| **L3** | Architecture, schema, or wide refactor | 3-constraint seam competition, ADR, migration plan | Full suite, strict seam/diff review, and `.ai/` sync |
+| Level  | Scope                                 | Required Pre-Edit Alignment                    | Verification Gate                                            |
+| :----- | :------------------------------------ | :--------------------------------------------- | :----------------------------------------------------------- |
+| **L0** | Read-only trace, audit, research      | State question and target modules              | Cite exact files, lines, and command outputs                 |
+| **L1** | Single-module localized fix           | 1-2 line contract summary inline               | `./ssn test` plus `./ssn verify-governance`                  |
+| **L2** | Multi-file feature, fix, or refactor  | Socratic frontier check + slice DAG            | `./ssn verify-all`, `./ssn diff-review`, `./ssn arch-seam-audit --strict` |
+| **L3** | Architecture, schema, or wide refactor| 3-constraint seam competition, ADR, migration  | `./ssn verify-all`, `./ssn ui-verify`, and `docs/DECISIONS.md` sync |
 
-## 2. Socratic Frontier Interview Protocol (`init` & `L2`/`L3`)
+## 2. Socratic Frontier Interview Protocol (`L2`/`L3`)
 
-1. **Fact Lookup First:** Never ask the user a factual question the repository already answers. Dispatch `ssn-explorer` or run `repo-map.mjs` first.
-2. **Unblocked Decision Frontier:** Map open design choices as a dependency tree. Ask **only** the unblocked frontier questions in the current round—defer dependent sub-questions until their parent decision lands.
-3. **Recommended Default Per Question:** Pair every numbered question with a concrete recommended answer so a single confirmation resolves the default path.
-4. **Inline Domain & ADR Capture:** As terms and irreversible trade-offs settle, update `.ai/06-domain-glossary.md` (canonical terms + disallowed synonyms + rejected-scope ledger) and `.ai/04-decisions.md` (only when hard to reverse, non-obvious, and a real trade-off).
+1. **Fact Lookup First:** Never ask the user a factual question the repository already answers. Dispatch `ssn-explorer` or run `./ssn repo-map` first.
+2. **Unblocked Decision Frontier:** Ask only the unblocked frontier questions in the current round with a recommended default per question.
+3. **Inline ADR Capture:** Record ADRs in `docs/DECISIONS.md` only when a choice is hard to reverse, non-obvious, and a genuine trade-off.
 
 ## 3. Brownfield Onboarding Protocol
 
-1. Run `node .agents/skills/ssn-dev/scripts/repo-map.mjs --json` and `node .agents/skills/ssn-dev/scripts/arch-seam-audit.mjs --json`.
-2. Dispatch `ssn-spec-miner` (read-only) to extract `[REQ-XXX]` (`WHEN -> THEN`) behaviors and `[BB-XXX]` invariants anchored to source and test files.
-3. Populate `.ai/01-architecture.md` through `.ai/05-patterns.md` (plus `.ai/06-domain-glossary.md` when `--role architect` is active) strictly from verified facts, flagging untested critical paths explicitly.
+1. Run `./ssn repo-map` and `./ssn arch-seam-audit --strict`.
+2. Dispatch `ssn-spec-miner` (read-only) to extract behaviors and invariants anchored to source and test files.
+3. Populate `.ai/01-architecture.md` through `.ai/05-patterns.md` only during target project initialization.
 
 ## 4. Tracer-Bullet Slicing vs Expand-Contract Wide Refactors
 
-- **Default (Tracer-Bullet Vertical Slices):** Cut narrow, end-to-end slices through schema, domain logic, interface/UI, and public-seam tests so each slice is independently verifiable within one context window and declares its `blocked_by` prerequisites.
-- **Wide-Refactor Exception (Expand -> Batched Migrate -> Contract):** When renaming or retyping a high-fan-in symbol whose blast radius spans many modules:
-  1. **Expand:** Introduce the new interface or field alongside the legacy form while keeping callers green.
-  2. **Batched Migrate:** Migrate call sites in bounded, independently green batches (using `--ratchet` baselines where helpful).
-  3. **Contract:** Remove the legacy form only after zero callers remain and the full verification suite passes.
+- **Default (Tracer-Bullet Vertical Slices):** Cut narrow, end-to-end slices with public-seam tests.
+- **Wide-Refactor Exception (Expand -> Batched Migrate -> Contract):** Introduce new interfaces alongside legacy ones, migrate callers in green batches, then remove legacy forms once zero callers remain.
 
-## 5. Pure-State HTML & Variant Prototyping (`ssn-canvas`)
+## 5. Five-Gate Scientific Bug Diagnosis & Regression Bisect
 
-When business state transitions or UI hierarchy cannot be settled reliably in prose:
-- **Logic / State Prototype:** Author a pure, DOM-free state reducer or state machine inside a standalone offline HTML harness (zero external CDNs) with domain-language action buttons and guided scenario tabs, then review it interactively in `ssn-canvas`. Lift only the validated pure reducer into production.
-- **UI Structural Prototype:** Compare 2 to 3 structurally distinct layouts via `?variant=` gated off in production builds, aligned with `UX.md` and `DESIGN.md`.
+1. **Red Signal Gate:** Construct one fast deterministic command (`./ssn test`, CLI run, or `git bisect run`) reproducing the exact symptom.
+2. **Minimize:** Strip non-essential inputs until every remaining element is load-bearing.
+3. **Hypothesize (3-5 Ranked):** Formulate falsifiable predictions before instrumenting code.
+4. **Single-Variable Probes:** Instrument one boundary at a time, then remove all temporary probes before committing.
+5. **Seam Regression Lock:** Turn the minimal repro into a permanent Blood `test "..."` regression lock.
 
-## 6. Five-Gate Scientific Bug Diagnosis & Regression Bisect
+## 6. Post-Green Simplify Pass & Environment Retro
 
-1. **Red Signal Gate:** Construct and run one fast command (`node --test`, CLI fixture, HTTP repro, or `git bisect run`) that fails deterministically on the exact reported symptom.
-2. **Minimize:** Remove non-essential inputs one at a time until every remaining element is load-bearing.
-3. **Hypothesize (3-5 Ranked):** Formulate 3 to 5 falsifiable predictions before instrumenting code.
-4. **Single-Variable Probes:** Instrument one boundary at a time with a unique diagnostic prefix (or use `git bisect start HEAD <good-ref> && git bisect run <cmd>`), then remove all temporary probes before committing.
-5. **Seam Regression Lock:** Turn the minimal repro into a public-seam test before or alongside the fix; if no public seam can exercise the bug realistically, report the shallow/coupled seam as an architectural defect.
-
-## 7. Post-Green Simplify Pass & Environment Retro
-
-1. **Simplify:** Flatten unnecessary nesting, delete dead exports, keep cohesive modules `<= 300` lines without creating shallow pass-through wrappers, and re-run tests + `diff-review.mjs --strict`.
-2. **Environment Retro:** After sessions that hit friction, ask what environment upgrade prevents repeat mistakes: promote mechanical checks into `verify-governance.mjs`, `arch-seam-audit.mjs`, or unit tests; keep `AGENTS.md` concise, positively phrased, and pointer-driven.
+1. **Simplify:** Flatten nesting, keep cohesive `.blood` modules `<= 300` lines, remove unused code, and re-run `./ssn check`, `./ssn lint`, `./ssn test`, and `./ssn diff-review`.
+2. **Environment Retro:** Promote recurring mechanical checks into `./ssn verify-governance`, `./ssn arch-seam-audit --strict`, or Blood unit tests rather than bloating `AGENTS.md`.

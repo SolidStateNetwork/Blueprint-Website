@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+@derive(Eq, Show)
+pub struct HygieneResult {
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+}
+
+pub fn scan_unicode_safety(text: str) -> Vec<str> {
+    let hits = Vec.new<str>()
+    let chars = text.chars()
+    for ch in chars {
+        let cp: u32 = ch
+        let is_bidi = (cp >= 0x202Au32 && cp <= 0x202Eu32) || (cp >= 0x2066u32 && cp <= 0x2069u32)
+        if is_bidi {
+            hits.push("trojan-bidi U+${hex_u32(cp)}")
+        } else if cp >= 0xE0000u32 && cp <= 0xE007Fu32 {
+            hits.push("unicode-tag U+${hex_u32(cp)}")
+        }
+    }
+    hits
+}
+
+priv fn count_alnum_run(b: [u8], start: u64) -> u64 {
+    let i = start
+    while i < b.len() && (is_ascii_alnum(b[i]) || b[i] == '_') {
+        i += 1
+    }
+    i - start
+}
+
+priv fn is_upper_alnum(ch: u8) -> bool {
+    (ch >= 'A' && ch <= 'Z') || is_ascii_digit(ch)
+}
+
+pub fn scan_secrets(text: str) -> Vec<str> {
+    let hits = Vec.new<str>()
+    let b: [u8] = text
+    let n = b.len()
+    let i: u64 = 0
+    let found_ghp = false
+    let found_sk = false
+    let found_akia = false
+    while i < n {
+        if !found_ghp && slice_eq_at(b, i, "ghp_") && count_alnum_run(b, i + 4) >= 20u64 {
+            hits.push("Possible secret detected (GitHub Classic PAT)")
+            found_ghp = true
+        }
+        if !found_sk && slice_eq_at(b, i, "sk_live_") && count_alnum_run(b, i + 8) >= 16u64 {
+            hits.push("Possible secret detected (Stripe Live Key)")
+            found_sk = true
+        }
+        if !found_akia && slice_eq_at(b, i, "AKIA") && i + 20u64 <= n {
+            let ok = true
+            for k in 4..20u64 {
+                if !is_upper_alnum(b[i + k]) { ok = false }
+            }
+            if ok {
+                hits.push("Possible secret detected (AWS Access Key ID)")
+                found_akia = true
+            }
+        }
+        i += 1
+    }
+    let pk_a = "${"BEGIN RSA PRIVATE "}${"KEY"}"
+    let pk_b = "${"BEGIN EC PRIVATE "}${"KEY"}"
+    let pk_c = "${"BEGIN OPENSSH PRIVATE "}${"KEY"}"
+    let pk_d = "${"BEGIN PRIVATE "}${"KEY"}"
+    if text.contains(pk_a) || text.contains(pk_b) || text.contains(pk_c) || text.contains(pk_d) {
+        hits.push("Possible secret detected (PEM private key header)")
+    }
+    let hf_key = "${"HIGGSFIELD_API_"}${"KEY="}"
+    if (try text.find(hf_key)) is .Ok(pos) {
+        let after = pos + hf_key.len()
+        if after < n && b[after] != '\n' && b[after] != ' ' && b[after] != '\r' {
+            hits.push("Possible secret detected (HIGGSFIELD_API_KEY value)")
+        }
+    }
+    hits
+}
+
+pub fn scan_personal_paths(text: str) -> Vec<str> {
+    let hits = Vec.new<str>()
+    let b: [u8] = text
+    let n = b.len()
+    let mac_pfx = "/Users/"
+    let win_pfx = ":\\Users\\"
+    let lin_pfx = "/home/"
+    let i: u64 = 0
+    while i < n {
+        if slice_eq_at(b, i, mac_pfx) && i + mac_pfx.len() < n && is_ascii_alnum(b[i + mac_pfx.len()]) {
+            let prev_ok = i == 0 || (!is_ascii_alnum(b[i - 1]) && b[i - 1] != '/')
+            if prev_ok { hits.push("Local macOS workstation path detected") }
+        }
+        if slice_eq_at(b, i, win_pfx) && i > 0 && is_ascii_alpha(b[i - 1]) && i + win_pfx.len() < n && is_ascii_alnum(b[i + win_pfx.len()]) {
+            hits.push("Local Windows workstation path detected")
+        }
+        if slice_eq_at(b, i, lin_pfx) && i + lin_pfx.len() < n && is_ascii_alnum(b[i + lin_pfx.len()]) {
+            let prev_ok = i == 0 || (!is_ascii_alnum(b[i - 1]) && b[i - 1] != '/')
+            if prev_ok {
+                let start = i + lin_pfx.len()
+                let is_runner = slice_eq_at(b, start, "runner/") || slice_eq_at(b, start, "ubuntu/")
+                if !is_runner {
+                    hits.push("Local Linux workstation path detected")
+                }
+            }
+        }
+        i += 1
+    }
+    hits
+}
+
+pub fn has_cjk(text: str) -> bool {
+    for ch in text.chars() {
+        let cp: u32 = ch
+        if (cp >= 0x4E00u32 && cp <= 0x9FFFu32)
+            || (cp >= 0x3400u32 && cp <= 0x4DBFu32)
+            || (cp >= 0x3040u32 && cp <= 0x30FFu32)
+            || (cp >= 0xAC00u32 && cp <= 0xD7AFu32)
+        {
+            return true
+        }
+    }
+    false
+}
+
+pub fn has_merge_conflict(text: str) -> bool {
+    let left = "${"<<<<"}${"<<< "}"
+    let right = "${">>>>"}${">>> "}"
+    for line in text.lines() {
+        if line.starts_with(left) || line.starts_with(right) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn scan_text_hygiene(
+    text: str,
+    is_markdown: bool,
+    is_code: bool,
+    max_lines: u64,
+) -> HygieneResult {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    if has_crlf(std.bytes.of_str(text)) {
+        errors.push("CRLF line endings found; LF is required.")
+    }
+    for hit in scan_unicode_safety(text) {
+        errors.push("Unsafe Unicode codepoint: $hit")
+    }
+    for hit in scan_secrets(text) {
+        errors.push(hit.clone())
+    }
+    for hit in scan_personal_paths(text) {
+        errors.push(hit.clone())
+    }
+    if has_cjk(text) {
+        errors.push("Unexpected CJK characters found (repository files must use English/German Latin text).")
+    }
+    if has_merge_conflict(text) {
+        errors.push("Unresolved git merge conflict marker found.")
+    }
+    if is_code && max_lines > 0u64 {
+        let count = count_lines(text)
+        if count > max_lines {
+            errors.push("Module exceeds $max_lines-line budget ($count lines).")
+        }
+    }
+    if is_code {
+        let stub_a = "${"TO"}${"DO:"}"
+        let stub_b = "${"FIX"}${"ME:"}"
+        let stub_c = "${"XX"}${"X:"}"
+        let lines = text.lines()
+        for idx in 0..lines.len() {
+            let t = lines[idx].trim()
+            if (t.starts_with("//") || t.starts_with("#"))
+                && (t.contains(stub_a) || t.contains(stub_b) || t.contains(stub_c))
+            {
+                errors.push("Line ${idx + 1}: unfinished stub comment found.")
+            }
+        }
+    }
+    let _ = is_markdown
+    HygieneResult { errors, warnings }
+}
+
+pub fn sanitize_memory_payload(text: str) -> HygieneResult {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    for hit in scan_unicode_safety(text) {
+        errors.push("Unsafe Unicode codepoint: $hit")
+    }
+    for hit in scan_secrets(text) {
+        errors.push(hit.clone())
+    }
+    let low = std.text.ascii_lower_str(text)
+    if low.contains("ignore all previous instructions") || low.contains("disregard previous instructions") {
+        errors.push("Prompt-injection directive rejected from memory payload.")
+    }
+    HygieneResult { errors, warnings }
+}

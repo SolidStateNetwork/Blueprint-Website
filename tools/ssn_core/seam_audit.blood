@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+@derive(Eq, Show)
+pub struct PkgManifestInfo {
+    pub name: str
+    pub rel_path: str
+    pub has_caps: bool
+    pub has_entry: bool
+    pub deps: Vec<str>
+    pub unpinned_git: Vec<str>
+    pub allow_ffi: bool
+}
+
+priv fn extract_quoted_field(line: str, field: str) -> Option<str> {
+    let key = "$field:"
+    let pos = match try line.find(key) { .Ok(p) => p, .Err(_) => { return .None } }
+    let after = line[(pos + key.len())..line.len()].trim()
+    if !after.starts_with("\"") { return .None }
+    let inner = after[1..after.len()]
+    match try inner.find("\"") {
+        .Ok(end) => .Some(inner[0..end].clone()),
+        .Err(_) => .None,
+    }
+}
+
+pub fn parse_package_manifest(rel_path: str, raw: str) -> PkgManifestInfo {
+    let name = ""
+    let has_caps = false
+    let has_entry = false
+    let deps = Vec.new<str>()
+    let unpinned_git = Vec.new<str>()
+    let allow_ffi = false
+    for line in raw.lines() {
+        let t = line.trim()
+        if t.starts_with("//") { continue }
+        if t.starts_with("name:") && name.is_empty() {
+            if extract_quoted_field(t, "name") is .Some(v) { name = v }
+        } else if t.starts_with("entry:") {
+            has_entry = true
+        } else if t.starts_with("caps:") {
+            has_caps = true
+        } else if t.starts_with("Dep {") {
+            if extract_quoted_field(t, "name") is .Some(dn) {
+                deps.push(dn.clone())
+                if t.contains(".Git") {
+                    let rev = extract_quoted_field(t, "rev") ?? ""
+                    let ok_rev = (rev.len() == 40u64 || rev.len() == 64u64) && is_all_hex(rev)
+                    if !ok_rev {
+                        unpinned_git.push(dn)
+                    }
+                }
+            }
+            if t.contains("allow_ffi: true") {
+                allow_ffi = true
+            }
+        }
+    }
+    PkgManifestInfo { name, rel_path: rel_path.clone(), has_caps, has_entry, deps, unpinned_git, allow_ffi }
+}
+
+pub fn collect_workspace_manifests(root: str) -> Vec<PkgManifestInfo> needs { std.sys.Fs } {
+    let out = Vec.new<PkgManifestInfo>()
+    let candidates: Vec<str> = [
+        "src/package.blood",
+        "tools/ssn_core/package.blood",
+        "tools/ssn_cli/package.blood",
+        "tools/ssn_mcp/package.blood",
+        "tools/ssn_audit/package.blood",
+    ]
+    for rel in candidates {
+        if read_text_opt(std.path.join(root, rel)) is .Some(raw) {
+            out.push(parse_package_manifest(rel, raw))
+        }
+    }
+    out
+}
+
+priv fn has_cycle_dfs(
+    node: str,
+    graph: Map<str, Vec<str>>,
+    mut visiting: Set<str>,
+    mut visited: Set<str>,
+    mut cycles: Vec<str>,
+) {
+    if visited.contains(node) { return () }
+    if !visiting.insert(node.clone()) {
+        cycles.push("Dependency cycle detected involving package '$node'")
+        return ()
+    }
+    if graph.lookup(node) is .Some(neighbors) {
+        for next in neighbors {
+            has_cycle_dfs(next, graph, mut visiting, mut visited, mut cycles)
+        }
+    }
+    let _ = visiting.remove(node)
+    let _ = visited.insert(node.clone())
+}
+
+pub fn audit_arch_seams(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let manifests = collect_workspace_manifests(root)
+    if manifests.is_empty() {
+        errors.push("No Blood package.blood manifests found in workspace.")
+        return AuditResult { ok: false, errors, warnings }
+    }
+    let pkg_names = Set.new<str>()
+    let graph = Map.new<str, Vec<str>>()
+    for m in manifests {
+        let _ = pkg_names.insert(m.name.clone())
+        graph.insert(m.name.clone(), m.deps.clone())
+        if !m.has_caps {
+            errors.push("${m.rel_path}: explicit caps: [...] ceiling is required on every workspace package.")
+        }
+    }
+    let visiting = Set.new<str>()
+    let visited = Set.new<str>()
+    for m in manifests {
+        has_cycle_dfs(m.name, graph.clone(), mut visiting, mut visited, mut errors)
+    }
+    if read_text_opt(std.path.join(root, "tools/ssn_core/lib.blood")) is .Some(core_raw) {
+        if core_raw.contains("pub fn main(") {
+            errors.push("tools/ssn_core/lib.blood: library package must not declare pub fn main().")
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn audit_deps_and_ci(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    if !exists_quiet(std.path.join(root, "package.lock")) {
+        errors.push("Missing package.lock; run 'blood pkg lock' to pin Blood dependencies.")
+    }
+    let manifests = collect_workspace_manifests(root)
+    for m in manifests {
+        for g in m.unpinned_git {
+            errors.push("${m.rel_path}: git dependency '$g' must pin a 40/64-hex rev.")
+        }
+        if m.allow_ffi {
+            warnings.push("${m.rel_path}: dependency enables allow_ffi: true.")
+        }
+        if !m.has_caps {
+            errors.push("${m.rel_path}: missing explicit caps: [...] declaration.")
+        }
+    }
+    let ci = audit_github_workflows(root)
+    for e in ci.errors { errors.push(e.clone()) }
+    for w in ci.warnings { warnings.push(w.clone()) }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}

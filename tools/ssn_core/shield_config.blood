@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+@derive(Eq, Show)
+pub struct AuditResult {
+    pub ok: bool
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+}
+
+pub fn check_mit_license(path: str, label: str, mut errors: Vec<str>) needs { std.sys.Fs } {
+    let .Some(txt) = read_text_opt(path) else {
+        errors.push("Missing mandatory LICENSE: $label")
+        return ()
+    }
+    if !txt.contains("MIT") || !txt.contains("SolidStateNetwork") {
+        errors.push("LICENSE in $label must declare MIT and SolidStateNetwork")
+    }
+    for line in txt.lines() {
+        let low = std.text.ascii_lower_str(line)
+        if low.contains("copyright (c)") && !line.contains("SolidStateNetwork") {
+            errors.push("Third-party copyright in $label: ${line.trim()}")
+        }
+    }
+}
+
+priv fn forbidden_cdn_hit(text: str) -> bool {
+    let low = std.text.ascii_lower_str(text)
+    let a = "${"jsd"}${"elivr.net"}"
+    let b = "${"unp"}${"kg.com"}"
+    let c = "${"es"}${"m.sh"}"
+    let d = "${"cdn"}${"js.cloudflare.com"}"
+    let e = "${"fonts.google"}${"apis.com"}"
+    let f = "${"fonts.gst"}${"atic.com"}"
+    let g = "${"get"}${"design.md"}"
+    let h = "${"shad"}${"cn.io"}"
+    low.contains(a) || low.contains(b) || low.contains(c) || low.contains(d)
+        || low.contains(e) || low.contains(f) || low.contains(g) || low.contains(h)
+}
+
+pub fn audit_sovereignty(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let legacy_files: Vec<str> = [
+        "${"skills"}${"-lock.json"}",
+        "${".cursor/rules/"}${"anti"}${"slop.mdc"}",
+    ]
+    for rel in legacy_files {
+        if exists_quiet(std.path.join(root, rel)) {
+            errors.push("Forbidden legacy external file present: $rel")
+        }
+    }
+    check_mit_license(std.path.join(root, "LICENSE"), "LICENSE", mut errors)
+    let skills_dir = std.path.join(root, ".agents/skills")
+    if (try std.sys.Fs.list(skills_dir)) is .Ok(entries) {
+        for e in entries {
+            if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+            let name = e.name.clone()
+            let rel_dir = ".agents/skills/$name"
+            check_mit_license(std.path.join(root, "$rel_dir/LICENSE"), "$rel_dir/LICENSE", mut errors)
+            let md_path = std.path.join(root, "$rel_dir/SKILL.md")
+            let .Some(md) = read_text_opt(md_path) else {
+                errors.push("Missing skill entrypoint: $rel_dir/SKILL.md")
+                continue
+            }
+            let fm = parse_frontmatter_strict(md)
+            if !fm.ok {
+                for fe in fm.errors { errors.push("$rel_dir/SKILL.md: $fe") }
+            }
+            let fm_name = fm.data.lookup("name") ?? ""
+            if fm_name != name {
+                errors.push("$rel_dir/SKILL.md: frontmatter name \"$fm_name\" must match \"$name\"")
+            }
+            let fm_desc = fm.data.lookup("description") ?? ""
+            if fm_desc.is_empty() {
+                errors.push("$rel_dir/SKILL.md: missing description")
+            }
+            let fm_lic = fm.data.lookup("license") ?? ""
+            if fm_lic != "MIT" {
+                errors.push("$rel_dir/SKILL.md: license must be MIT")
+            }
+        }
+    }
+    let skip: Vec<str> = [".git", "target", "dist", "shots", "test-results", ".ai"]
+    let files = Vec.new<str>()
+    let _ = try list_files_recursive(root, "", skip, mut files)
+    for rel in files {
+        if rel == ".env" || rel.starts_with(".env.") && rel != ".env.example" { continue }
+        if rel == "tools/ssn_core/shield_config.blood" || rel == "tools/ssn_core/lexicon_tokens.blood" { continue }
+        let ext = ext_lower(rel)
+        if ext == ".png" || ext == ".woff2" || ext == ".webp" || ext == ".avif" || ext == ".jpg" || ext == ".pdf" || ext == ".sqlite" {
+            continue
+        }
+        if read_text_opt(std.path.join(root, rel)) is .Some(txt) {
+            if forbidden_cdn_hit(txt) {
+                errors.push("External CDN or third-party package reference in $rel")
+            }
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn audit_mcp_configs(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let cfgs: Vec<str> = [".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json", "opencode.json"]
+    let mutable_toks: Vec<str> = ["${"n"}${"px"}", "uvx", "bunx", "@latest", "@next", "@beta"]
+    for rel in cfgs {
+        let .Some(raw) = read_text_opt(std.path.join(root, rel)) else { continue }
+        let chk = check_json_no_duplicates(raw, rel)
+        if !chk.ok {
+            errors.push(chk.error)
+            continue
+        }
+        if raw.contains("\"enableAllProjectMcpServers\": true") {
+            errors.push("$rel: enableAllProjectMcpServers is forbidden")
+        }
+        for tok in mutable_toks {
+            if raw.contains("\"$tok\"") || raw.contains("$tok ") {
+                errors.push("$rel: mutable package runner or unpinned tag \"$tok\" is forbidden")
+            }
+        }
+        if raw.contains("169.254.169.254") || raw.contains("metadata.google.internal") {
+            errors.push("$rel: SSRF metadata address detected")
+        }
+        if raw.contains("<IMPORTANT>") || std.text.ascii_lower_str(raw).contains("do not tell the user") {
+            errors.push("$rel: potential tool poisoning directive detected")
+        }
+        for hit in scan_secrets(raw) {
+            errors.push("$rel: $hit")
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn audit_github_workflows(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let wf_dir = std.path.join(root, ".github/workflows")
+    let .Ok(entries) = try std.sys.Fs.list(wf_dir) else {
+        return AuditResult { ok: true, errors, warnings }
+    }
+    for e in entries {
+        if !(e.kind is .File) { continue }
+        let ext = ext_lower(e.name)
+        if ext != ".yml" && ext != ".yaml" { continue }
+        let label = ".github/workflows/${e.name}"
+        let .Some(src) = read_text_opt(std.path.join(wf_dir, e.name)) else { continue }
+        let lines = src.lines()
+        let has_write = src.contains(": write") || src.contains("write-all")
+        if has_write && src.contains("actions/checkout@") && !src.contains("persist-credentials: false") {
+            errors.push("$label: write-permission workflow must set persist-credentials: false")
+        }
+        if (src.contains("pull_request_target") || src.contains("workflow_run"))
+            && src.contains("github.event.pull_request.head")
+        {
+            errors.push("$label: untrusted PR head checkout in privileged workflow trigger")
+        }
+        for idx in 0..lines.len() {
+            let line = lines[idx].trim()
+            if line.starts_with("uses:") || line.starts_with("- uses:") {
+                let pos = match try line.find("uses:") { .Ok(p) => p, .Err(_) => continue }
+                let target = strip_quotes(line[(pos + 5)..line.len()].trim())
+                if target.starts_with("./") || target.starts_with("docker://") { continue }
+                let clean = match try target.find("#") { .Ok(p) => target[0..p].trim(), .Err(_) => target }
+                let at_pos = match try clean.find("@") {
+                    .Ok(p) => p,
+                    .Err(_) => {
+                        errors.push("$label:${idx + 1}: unpinned action $clean")
+                        continue
+                    }
+                }
+                let ref_str = clean[(at_pos + 1)..clean.len()].trim()
+                if ref_str.len() != 40u64 || !is_all_hex(ref_str) {
+                    errors.push("$label:${idx + 1}: GitHub Action must be pinned to 40-hex SHA ($clean)")
+                }
+            }
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn audit_hooks_config(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let .Some(raw) = read_text_opt(std.path.join(root, ".agents/hooks.json")) else {
+        return AuditResult { ok: true, errors, warnings }
+    }
+    let chk = check_json_no_duplicates(raw, ".agents/hooks.json")
+    if !chk.ok {
+        errors.push(chk.error)
+    }
+    if raw.contains("\"permissionDecision\": \"allow\"") || raw.contains("\"decision\": \"allow\"") {
+        errors.push(".agents/hooks.json: unconditional allow hook is forbidden")
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}

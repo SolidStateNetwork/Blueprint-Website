@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+pub fn validate_ux_document(raw: str) -> AuditResult {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let fm = parse_frontmatter_strict(raw)
+    if !fm.ok {
+        for e in fm.errors { errors.push(e.clone()) }
+    }
+    if !fm.data.contains("title") && !fm.data.contains("project") {
+        warnings.push("Frontmatter should declare title or project.")
+    }
+    if !fm.data.contains("version") && !fm.data.contains("spec_version") {
+        warnings.push("Frontmatter should declare version or spec_version.")
+    }
+    let lines = fm.body.lines()
+    let in_fence = false
+    let found_nums = Vec.new<u64>()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence
+            continue
+        }
+        if in_fence { continue }
+        if line.starts_with("## ") {
+            let after = line[3..line.len()].trim()
+            if (try after.find(".")) is .Ok(dot_pos) {
+                let num_s = after[0..dot_pos].trim()
+                let parsed_num: Option<u64> = try std.num.parse_u64(num_s)
+                if parsed_num is .Some(num) {
+                    found_nums.push(num)
+                }
+            }
+        }
+    }
+    if found_nums.len() < 12u64 {
+        errors.push("Expected 12 numbered '## N. Title' sections in UX.md (found ${found_nums.len()}).")
+    } else {
+        for expected in 1..13u64 {
+            if !found_nums.contains(expected) {
+                errors.push("Missing numbered section '## $expected.' in UX.md.")
+            }
+        }
+    }
+    let low = std.text.ascii_lower_str(fm.body)
+    let states: Vec<str> = ["loading", "empty", "error", "populated"]
+    for st in states {
+        if !low.contains(st) {
+            errors.push("4-state matrix missing required state '$st'.")
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn validate_ux_file(path: str) -> AuditResult needs { std.sys.Fs } {
+    let .Some(raw) = read_text_opt(path) else {
+        return AuditResult { ok: false, errors: ["Missing UX specification file: $path"], warnings: [] }
+    }
+    validate_ux_document(raw)
+}

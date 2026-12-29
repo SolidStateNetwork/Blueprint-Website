@@ -24,7 +24,7 @@ Use canonical domain terms consistently across identifiers, specs, tests, and us
 
 ## 3. Layer & Entrypoint Seam Rules
 
-Cross-module callers and test suites must import modules strictly through their declared public entrypoints, never reaching into private `internal/` or `private/` subfolders. Synchronize machine-checked layer rules with `.ai/02-blackbox-rules.md` (`## Layer & Entrypoint Rules`) and verify with `node .agents/skills/ssn-dev/scripts/arch-seam-audit.mjs --strict`.
+Cross-module callers and test suites must import modules strictly through their declared public entrypoints, never reaching into private `internal/` or `private/` subfolders. Synchronize machine-checked layer rules with `.ai/02-blackbox-rules.md` (`## Layer & Entrypoint Rules`) and verify with `./ssn arch-seam-audit --strict`.
 
 - **Two-Adapter Seam Rule**: Introduce an abstract port/interface seam only when at least two concrete adapters exist (for example, production I/O adapter plus deterministic in-memory test adapter).
 - **Module Deletion Test**: Every module must absorb real complexity behind a narrow interface; merge shallow pass-through wrappers back into their owning module.

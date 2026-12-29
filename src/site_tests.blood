@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+fn sample_config(register: str) -> SiteConfig {
+    SiteConfig {
+        brandName: "Muster & Co <Test>",
+        brandMark: "MC",
+        tagline: "Klare Lösungen.",
+        defaultDescription: "Beschreibung.",
+        locale: "de-DE",
+        addressRegister: register.clone(),
+        domain: "https://muster.example/",
+        contactEmail: "kontakt@muster.example",
+        ctaLabel: "Kontakt",
+        ctaHref: "/#kontakt",
+        navigation: [NavItem { label: "Leistungen", href: "/#leistungen" }],
+        legal: LegalInfo {
+            companyName: "Muster GmbH",
+            street: "Teststr. 1",
+            postalCodeAndCity: "10115 Berlin",
+            country: "Deutschland",
+            representative: "Max Mustermann",
+            phone: "[Telefonnummer]",
+            vatId: "DE123456789",
+        },
+    }
+}
+
+test "escapes HTML and script tags safely in layout and JSON-LD" {
+    let cfg = sample_config("Sie")
+    let html_out = render_index_page(cfg, [], "/_blood/site.css")
+    assert html_out.contains("Muster &amp; Co &lt;Test&gt;")
+    assert html_out.contains("\\u003cTest\\u003e")
+    assert !html_out.contains("<Test>")
+    assert html_out.contains("id=\"main-content\"")
+    assert html_out.contains("data-mobile-nav")
+}
+
+test "switches contact copy between Sie and Du registers" {
+    let formal = render_contact_section(sample_config("Sie"), "kontakt")
+    let informal = render_contact_section(sample_config("Du"), "kontakt")
+    assert formal.contains("Schreiben Sie uns direkt")
+    assert informal.contains("Schreib uns direkt")
+}
+
+test "sitemap excludes noindex legal and 404 routes" {
+    let xml = build_sitemap_xml("https://muster.example/", ["/"])
+    assert xml.contains("<loc>https://muster.example/</loc>")
+    assert !xml.contains("impressum")
+    assert !xml.contains("datenschutz")
+    assert !xml.contains("404")
+}
+
+test "build_site writes all routes in memory via MemFs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("src/data")?
+        std.sys.Fs.make_dir_all("src/styles")?
+        std.sys.Fs.make_dir_all("public")?
+        let cfg_json = std.json.encode(sample_config("Sie"))
+        std.sys.write_text("src/data/site.json", cfg_json)?
+        std.sys.write_text("src/data/faq.json", r#"[{"id":"q1","question":"Frage?","answer":"Antwort.","order":1,"locale":"de-DE"}]"#)?
+        std.sys.write_text("src/styles/tokens.css", ":root { --site-bg: Canvas; }")?
+        std.sys.write_text("src/styles/site.css", "body { background: var(--site-bg); }")?
+        std.sys.write_text("public/robots.txt", "User-agent: *\nAllow: /\n")?
+        let count = build_site(".", "dist")?
+        assert count == 4u64
+        assert std.sys.Fs.exists("dist/index.html")?
+        assert std.sys.Fs.exists("dist/impressum/index.html")?
+        assert std.sys.Fs.exists("dist/datenschutz/index.html")?
+        assert std.sys.Fs.exists("dist/404.html")?
+        assert std.sys.Fs.exists("dist/sitemap.xml")?
+        let idx = std.sys.Fs.read_text("dist/index.html")?
+        assert idx.contains("FAQPage")
+        assert idx.contains("Frage?")
+    }
+}

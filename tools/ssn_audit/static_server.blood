@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_audit
+
+pub fn mime_type_for(file_path: str) -> str {
+    let ext = ssn_core.ext_lower(file_path)
+    if ext == ".html" { "text/html; charset=utf-8" }
+    else if ext == ".css" { "text/css; charset=utf-8" }
+    else if ext == ".js" { "application/javascript; charset=utf-8" }
+    else if ext == ".wasm" { "application/wasm" }
+    else if ext == ".svg" { "image/svg+xml" }
+    else if ext == ".png" { "image/png" }
+    else if ext == ".webp" { "image/webp" }
+    else if ext == ".avif" { "image/avif" }
+    else if ext == ".jpg" || ext == ".jpeg" { "image/jpeg" }
+    else if ext == ".woff2" { "font/woff2" }
+    else if ext == ".woff" { "font/woff" }
+    else if ext == ".json" { "application/json; charset=utf-8" }
+    else if ext == ".xml" { "application/xml; charset=utf-8" }
+    else if ext == ".txt" { "text/plain; charset=utf-8" }
+    else { "application/octet-stream" }
+}
+
+pub fn discover_routes(dist_dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let files = Vec.new<str>()
+    let _ = try ssn_core.list_files_recursive(dist_dir, "", [], mut files)
+    let seen = Set.new<str>()
+    let routes = Vec.new<str>()
+    for rel in files {
+        if !rel.ends_with(".html") { continue }
+        let route = if rel == "index.html" {
+            "/"
+        } else if rel.ends_with("/index.html") {
+            let stem = rel[0..(rel.len() - 11u64)].clone()
+            "/$stem"
+        } else {
+            let stem = rel[0..(rel.len() - 5u64)].clone()
+            "/$stem"
+        }
+        if seen.insert(route.clone()) {
+            routes.push(route)
+        }
+    }
+    routes.sort_by { a, b =>
+        if a == "/" && b != "/" { .Less }
+        else if b == "/" && a != "/" { .Greater }
+        else if a == "/404" && b != "/404" { .Greater }
+        else if b == "/404" && a != "/404" { .Less }
+        else if a < b { .Less }
+        else if a > b { .Greater }
+        else { .Equal }
+    }
+    routes
+}
+
+priv fn strip_query_frag(url_path: str) -> str {
+    let p1 = match try url_path.find("?") { .Ok(i) => url_path[0..i].clone(), .Err(_) => url_path.clone() }
+    match try p1.find("#") { .Ok(i) => p1[0..i].clone(), .Err(_) => p1 }
+}
+
+pub fn resolve_dist_file(dist_dir: str, url_path: str) -> Option<str> needs { std.sys.Fs } {
+    let clean = strip_query_frag(url_path)
+    if clean.contains("..") || clean.contains("\\") { return .None }
+    let start: u64 = 0u64
+    while start < clean.len() && clean.byte(start) == '/' { start += 1u64 }
+    let rel = if start == 0u64 { clean } else { clean[start..clean.len()].clone() }
+    let candidates = Vec.new<str>()
+    if rel.is_empty() {
+        candidates.push(std.path.join(dist_dir, "index.html"))
+    } else {
+        candidates.push(std.path.join(dist_dir, rel))
+        candidates.push(std.path.join(dist_dir, "$rel.html"))
+        candidates.push(std.path.join(dist_dir, "$rel/index.html"))
+    }
+    for c in candidates {
+        if (try std.sys.Fs.lstat(c)) is .Ok(st) {
+            if st.kind is .File {
+                return .Some(c.clone())
+            }
+        }
+    }
+    .None
+}
+
+priv fn parse_request_path(req_text: str) -> str {
+    let lines = req_text.lines()
+    if lines.is_empty() { return "/" }
+    let parts = lines[0].split(" ")
+    if parts.len() >= 2u64 { parts[1].clone() } else { "/" }
+}
+
+priv fn write_http_response(fd: std.os.Fd, status: str, content_type: str, body: [u8]) needs { std.sys.Net } {
+    let head = "HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n"
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(head))
+    if body.len() > 0u64 {
+        let _ = try std.sys.Net.send(fd, body)
+    }
+}
+
+pub fn serve_dist_loop(dist_dir: str, port: u16, port_file: str) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Stdio } {
+    let addr = std.sys.SocketAddr.localhost(port)
+    let opts = std.sys.ListenOptions { reuse_addr: true, reuse_port: false, backlog: 64i32, v6_only: .None }
+    let listener = try {
+        std.sys.Net.listen(addr, opts)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("ERROR: failed to bind 127.0.0.1:$port")
+            return 1u8
+        }
+    }
+    let bound_port = match try std.sys.Net.local_port(listener) { .Ok(p) => p, .Err(_) => port }
+    if !port_file.is_empty() {
+        let _ = try std.sys.write_text(port_file, "$bound_port\n")
+    }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("PORT:$bound_port\n"))
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let conn_res: Option<std.os.Fd> = try std.sys.Net.accept(listener)
+        let .Some(conn) = conn_res else { break () }
+        buf.clear()
+        let _: Option<u64> = try std.sys.Net.recv_upto(conn, mut buf, 16384u64)
+        let req_text = buf.to_str() ?? ""
+        let req_path = parse_request_path(req_text)
+        if req_path == "/__ssn_shutdown" {
+            write_http_response(conn, "200 OK", "text/plain; charset=utf-8", std.bytes.of_str("bye\n"))
+            std.sys.Net.close_quiet(move conn)
+            break ()
+        }
+        match resolve_dist_file(dist_dir, req_path) {
+            .Some(file_path) => {
+                match try std.sys.Fs.read(file_path) {
+                    .Ok(data) => {
+                        write_http_response(conn, "200 OK", mime_type_for(file_path), data)
+                    }
+                    .Err(_) => {
+                        write_http_response(conn, "500 Internal Server Error", "text/plain; charset=utf-8", std.bytes.of_str("Read Error"))
+                    }
+                }
+            }
+            .None => {
+                write_http_response(conn, "404 Not Found", "text/plain; charset=utf-8", std.bytes.of_str("Not Found"))
+            }
+        }
+        std.sys.Net.close_quiet(move conn)
+    }
+    std.sys.Net.close_quiet(move listener)
+    0u8
+}

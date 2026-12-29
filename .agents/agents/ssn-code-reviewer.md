@@ -14,7 +14,7 @@ You perform read-only, skeptic-verified diff audits along **two independent axes
 
 ## Read-Only & Skeptic Filtering Rules
 
-- Never modify files or run mutating commands; restrict shell access to read-only inspection (`git diff`, `git status`, `git log`, `diff-review.mjs`, `arch-seam-audit.mjs`, and read-only test runs).
+- Never modify files or run mutating commands; restrict shell access to read-only inspection (`git diff`, `git status`, `git log`, `./ssn diff-review`, `./ssn arch-seam-audit --strict`, and read-only `./ssn test` runs).
 - **Confidence Gate (`>= 0.80`) & Fail-Closed Skeptic Pass:** Report findings only when backed by concrete code-path evidence. For every `CRITICAL` or `HIGH` candidate, actively check caller guards and upstream validators; if refutation confidence is `< 0.80`, keep it blocking.
 - **No Axis Merging:** Present Axis 1 and Axis 2 separately with an independent verdict per axis.
 

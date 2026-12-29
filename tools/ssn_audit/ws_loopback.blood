@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_audit
+
+pub linear struct WsClientLoopback {
+    fd: std.os.Fd
+    rx: std.bytes.Bytes
+    mask_seq: u32
+}
+
+priv fn recv_exact(fd: std.os.Fd, mut rx: std.bytes.Bytes, need: u64) -> bool needs { std.sys.Net } {
+    while rx.len() < need {
+        let got: Option<u64> = try std.sys.Net.recv_upto(fd, mut rx, 65536u64)
+        match got {
+            .Some(n) => { if n == 0u64 { return false } }
+            .None => { return false }
+        }
+    }
+    true
+}
+
+priv fn drop_prefix(mut rx: std.bytes.Bytes, n: u64) {
+    let view = rx.view_of()
+    if n >= view.len() {
+        rx.clear()
+        return ()
+    }
+    let next = std.bytes.Bytes.with_capacity(view.len() - n)
+    next.push_bytes(view[n..view.len()])
+    rx = next
+}
+
+pub fn http_get_loopback(port: u16, path: str) -> Result<str, str> needs { std.sys.Net } {
+    let addr = std.sys.SocketAddr.localhost(port)
+    let fd_opt: Option<std.os.Fd> = try std.sys.Net.connect(addr, .None)
+    let .Some(fd) = fd_opt else { return .Err("TCP connect failed on 127.0.0.1:$port") }
+    let req = "GET $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n\r\n"
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(req))
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let got: Option<u64> = try std.sys.Net.recv_upto(fd, mut buf, 65536u64)
+        match got {
+            .Some(n) => { if n == 0u64 { break () } }
+            .None => { break () }
+        }
+    }
+    std.sys.Net.close_quiet(move fd)
+    let raw = buf.into_str_lossy()
+    match try raw.find("\r\n\r\n") {
+        .Ok(idx) => .Ok(raw[(idx + 4)..raw.len()].clone()),
+        .Err(_) => .Ok(raw),
+    }
+}
+
+pub fn ws_connect(port: u16, path: str) -> Result<WsClientLoopback, str> needs { std.sys.Net } {
+    let addr = std.sys.SocketAddr.localhost(port)
+    let fd_opt: Option<std.os.Fd> = try std.sys.Net.connect(addr, .None)
+    let .Some(fd) = fd_opt else { return .Err("WS connect failed on 127.0.0.1:$port") }
+    let key = "dGhlIHNhbXBsZSBub25jZQ=="
+    let req = "GET $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    if (try std.sys.Net.send(fd, std.bytes.of_str(req))) is .Err(_) {
+        std.sys.Net.close_quiet(move fd)
+        return .Err("WS handshake send failed")
+    }
+    let rx = std.bytes.Bytes.new()
+    let header_end: Option<u64> = .None
+    while header_end is .None {
+        let got: Option<u64> = try std.sys.Net.recv_upto(fd, mut rx, 4096u64)
+        match got {
+            .Some(n) => { if n == 0u64 { break () } }
+            .None => { break () }
+        }
+        let s = rx.to_str() ?? ""
+        if (try s.find("\r\n\r\n")) is .Ok(pos) {
+            header_end = .Some(pos + 4u64)
+        }
+    }
+    let .Some(off) = header_end else {
+        std.sys.Net.close_quiet(move fd)
+        return .Err("WS handshake incomplete")
+    }
+    let head = rx.to_str() ?? ""
+    if !head.contains(" 101 ") {
+        std.sys.Net.close_quiet(move fd)
+        return .Err("WS handshake rejected (expected 101)")
+    }
+    drop_prefix(mut rx, off)
+    .Ok(WsClientLoopback { fd, rx, mask_seq: 0x13579BDFu32 })
+}
+
+pub fn ws_close(move ws: WsClientLoopback) needs { std.sys.Net } {
+    let WsClientLoopback { fd, rx: _, mask_seq: _ } = ws
+    std.sys.Net.close_quiet(move fd)
+}
+
+pub fn ws_send_text(mut ws: WsClientLoopback, text: str) -> bool needs { std.sys.Net } {
+    let payload: [u8] = text
+    let n = payload.len()
+    ws.mask_seq = (ws.mask_seq & 0x0FFFFFFFu32) + 0x01030507u32
+    let m0 = (ws.mask_seq & 0xFFu32).to_u8()
+    let m1 = ((ws.mask_seq >> 8u32) & 0xFFu32).to_u8()
+    let m2 = ((ws.mask_seq >> 16u32) & 0xFFu32).to_u8()
+    let m3 = ((ws.mask_seq >> 24u32) & 0xFFu32).to_u8()
+    let frame = std.bytes.Bytes.with_capacity(n + 16u64)
+    frame.push_byte(0x81u8)
+    if n < 126u64 {
+        frame.push_byte((0x80u64 | n).to_u8())
+    } else if n <= 65535u64 {
+        frame.push_byte(0xFEu8)
+        frame.push_u16_be(n.to_u16())
+    } else {
+        frame.push_byte(0xFFu8)
+        frame.push_u64_be(n)
+    }
+    frame.push_byte(m0)
+    frame.push_byte(m1)
+    frame.push_byte(m2)
+    frame.push_byte(m3)
+    for i in 0..n {
+        let mk = match i % 4u64 { 0u64 => m0, 1u64 => m1, 2u64 => m2, _ => m3 }
+        frame.push_byte(payload[i] ^ mk)
+    }
+    (try std.sys.Net.send(ws.fd, frame.view_of())) is .Ok(_)
+}
+
+pub fn ws_recv_text(mut ws: WsClientLoopback) -> Option<str> needs { std.sys.Net } {
+    let msg = std.bytes.Bytes.new()
+    loop {
+        if !recv_exact(ws.fd, mut ws.rx, 2u64) { return .None }
+        let b0 = ws.rx.view_of()[0]
+        let b1 = ws.rx.view_of()[1]
+        let fin = (b0 & 0x80u8) != 0u8
+        let opcode = b0 & 0x0Fu8
+        let masked = (b1 & 0x80u8) != 0u8
+        let len7 = (b1 & 0x7Fu8).to_u64()
+        let hdr_len: u64 = 2u64
+        let payload_len = len7
+        if len7 == 126u64 {
+            if !recv_exact(ws.fd, mut ws.rx, 4u64) { return .None }
+            let v = ws.rx.view_of()
+            payload_len = (v[2].to_u64() << 8u64) | v[3].to_u64()
+            hdr_len = 4u64
+        } else if len7 == 127u64 {
+            if !recv_exact(ws.fd, mut ws.rx, 10u64) { return .None }
+            let v = ws.rx.view_of()
+            payload_len = 0u64
+            for k in 0..8u64 { payload_len = (payload_len << 8u64) | v[2u64 + k].to_u64() }
+            hdr_len = 10u64
+        }
+        let mask_len: u64 = if masked { 4u64 } else { 0u64 }
+        let total = hdr_len + mask_len + payload_len
+        if !recv_exact(ws.fd, mut ws.rx, total) { return .None }
+        let v = ws.rx.view_of()
+        let p_start = hdr_len + mask_len
+        if opcode == 0x08u8 {
+            drop_prefix(mut ws.rx, total)
+            return .None
+        }
+        if opcode == 0x09u8 {
+            drop_prefix(mut ws.rx, total)
+            continue
+        }
+        if opcode == 0x01u8 || opcode == 0x00u8 {
+            msg.push_bytes(v[p_start..total])
+        }
+        drop_prefix(mut ws.rx, total)
+        if fin && (opcode == 0x01u8 || opcode == 0x00u8) {
+            return .Some(msg.into_str_lossy())
+        }
+    }
+}

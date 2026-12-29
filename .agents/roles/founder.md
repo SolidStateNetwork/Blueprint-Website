@@ -25,7 +25,7 @@ Document direct competitors, indirect workflows, and open-source substitutes wit
 
 ## 4. Pricing & Unit-Economics Bounds
 
-Pair this section with `.ai/unit-economics.json` and verify deterministically via `node .agents/skills/ssn-product/scripts/unit-economics.mjs` and `validate-venture.mjs --check`:
+Pair this section with factual source evidence and verify repository consistency via `./ssn verify-governance`:
 
 - **Pricing Model & Metric**: Specify per-seat, usage-tiered, or transactional unit price.
 - **Variable COGS Ceiling**: Include AI inference/token spend, cloud compute, storage, and payment fees per active unit.

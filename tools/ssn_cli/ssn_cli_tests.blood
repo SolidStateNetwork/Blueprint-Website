@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+test "check_shell_guard blocks dangerous git and rm commands while allowing safe ones" {
+    assert check_shell_guard("git commit --no-verify -m test") is .Some(_)
+    assert check_shell_guard("git commit -n -m test") is .Some(_)
+    assert check_shell_guard("git push --force origin main") is .Some(_)
+    assert check_shell_guard("git reset --hard HEAD~1") is .Some(_)
+    assert check_shell_guard("git clean -fd") is .Some(_)
+    assert check_shell_guard("rm -rf /") is .Some(_)
+    assert check_shell_guard("git status -sb") is .None
+    assert check_shell_guard("git push -u origin feat/blood-only") is .None
+}
+
+test "flag_value extracts --flag value and --flag=value" {
+    let args: Vec<str> = ["--stack", "blood", "--harness=antigravity"]
+    assert flag_value(args.clone(), "--stack") == "blood"
+    assert flag_value(args, "--harness") == "antigravity"
+}
+
+test "slugify normalizes German umlauts and punctuation" {
+    assert slugify("Müller & Söhne GmbH") == "mueller-soehne-gmbh"
+}

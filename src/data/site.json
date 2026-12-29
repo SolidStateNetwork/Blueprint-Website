@@ -1,0 +1,28 @@
+{
+  "brandName": "[Firmenname]",
+  "brandMark": "FN",
+  "tagline": "Klare Lösungen für Ihre Kundinnen und Kunden.",
+  "defaultDescription": "Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.",
+  "locale": "de-DE",
+  "addressRegister": "Sie",
+  "domain": "https://example.com",
+  "ogImage": "",
+  "contactEmail": "kontakt@example.com",
+  "formEndpoint": "",
+  "ctaLabel": "Kontakt aufnehmen",
+  "ctaHref": "/#kontakt",
+  "navigation": [
+    { "label": "Leistungen", "href": "/#leistungen" },
+    { "label": "Über uns", "href": "/#ueber-uns" },
+    { "label": "Kontakt", "href": "/#kontakt" }
+  ],
+  "legal": {
+    "companyName": "[Firmenname eintragen]",
+    "street": "[Straße und Hausnummer]",
+    "postalCodeAndCity": "[PLZ Ort]",
+    "country": "Deutschland",
+    "representative": "[Vertretungsberechtigte Person]",
+    "phone": "[Telefonnummer]",
+    "vatId": "[USt-IdNr. optional]"
+  }
+}

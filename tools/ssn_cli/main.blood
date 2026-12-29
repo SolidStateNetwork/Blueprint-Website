@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            std.sys.Stdio.eprintln("Usage: ssn-cli <subcommand> [args...]")
+            return 1u8
+        }
+        let cmd = args[0].clone()
+        let rest = Vec.new<str>()
+        for i in 1..args.len() {
+            rest.push(args[i].clone())
+        }
+        if cmd == "verify-governance" { cmd_verify_governance() }
+        else if cmd == "verify-lexicon" { cmd_verify_lexicon() }
+        else if cmd == "verify-tokens" { cmd_verify_tokens() }
+        else if cmd == "validate-ux" { cmd_validate_ux(rest) }
+        else if cmd == "arch-seam-audit" { cmd_arch_seam_audit(rest) }
+        else if cmd == "audit-deps-ci" { cmd_audit_deps_ci(rest) }
+        else if cmd == "init" { cmd_init(rest.clone(), rest.contains("--force")) }
+        else if cmd == "repair" { cmd_init(rest, true) }
+        else if cmd == "doctor" { cmd_doctor() }
+        else if cmd == "clean" { cmd_clean() }
+        else if cmd == "kickoff" { cmd_kickoff(rest) }
+        else if cmd == "check-launch" { cmd_check_launch() }
+        else if cmd == "repo-map" { cmd_repo_map(rest) }
+        else if cmd == "diff-review" { cmd_diff_review(rest) }
+        else if cmd == "worktree-board" { cmd_worktree_board(rest) }
+        else if cmd == "eval-routing" { cmd_eval_routing() }
+        else if cmd == "spring-tokens" { cmd_spring_tokens(rest) }
+        else if cmd == "diagram-svg" { cmd_diagram_svg(rest) }
+        else if cmd == "hook" { cmd_hook(rest) }
+        else {
+            std.sys.Stdio.eprintln("ERROR: unknown ssn-cli command '$cmd'")
+            1u8
+        }
+    }
+}

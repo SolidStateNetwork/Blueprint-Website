@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+Package {
+    name: "ssn_cli"
+    src: "."
+    entry: "ssn_cli.main"
+    deps: [
+        Dep { name: "ssn_core", caps: [.Fs, .Env, .Clock] }
+    ]
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    test_caps: [.Fs, .Env, .Process]
+}

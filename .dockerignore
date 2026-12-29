@@ -2,12 +2,10 @@
 .github
 .githooks
 .agents
-.astro
-node_modules
+target
 dist
 test-results
-playwright-report
-blob-report
+.blood-store
 .env
 .env.*
 *.key
