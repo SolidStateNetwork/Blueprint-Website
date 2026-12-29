@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_audit
+
+priv fn find_chrome() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("CHROME_PATH") is .Some(p) {
+        if !p.trim().is_empty() && ssn_core.exists_quiet(p) { return .Some(p) }
+    }
+    let bins: Vec<str> = [
+        "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium",
+    ]
+    for b in bins {
+        if ssn_core.exists_quiet(b) { return .Some(b.clone()) }
+    }
+    .None
+}
+
+priv fn wait_port_file(path: str, two_lines: bool) -> Option<(u16, str)> needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..100u64 {
+        if ssn_core.read_text_opt(path) is .Some(txt) {
+            let lines = txt.lines()
+            if lines.len() >= (if two_lines { 2u64 } else { 1u64 }) {
+                let p_opt: Option<u64> = try std.num.parse_u64(lines[0].trim())
+                if p_opt is .Some(p) {
+                    if p > 0u64 && p < 65536u64 {
+                        let extra = if two_lines { lines[1].trim() } else { "" }
+                        return .Some((p.to_u16(), extra))
+                    }
+                }
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(100i64))
+    }
+    .None
+}
+
+priv fn json_field_str(json: str, field: str) -> str {
+    let key = "\"$field\""
+    let idx_opt: Option<u64> = try json.find(key)
+    let .Some(idx) = idx_opt else { return "" }
+    let after = json[(idx + key.len())..json.len()].trim()
+    if !after.starts_with(":") { return "" }
+    let val = after[1..after.len()].trim()
+    if !val.starts_with("\"") { return "" }
+    let b: [u8] = val
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1u64
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' { return out.into_str_lossy() }
+        if c == '\\' && i + 1u64 < b.len() {
+            i += 1u64
+            let e = b[i]
+            if e == 'n' { out.push_byte('\n') }
+            else if e == 'r' { out.push_byte('\r') }
+            else if e == 't' { out.push_byte('\t') }
+            else { out.push_byte(e) }
+        } else { out.push_byte(c) }
+        i += 1u64
+    }
+    out.into_str_lossy()
+}
+
+priv fn cdp_call(
+    mut ws: WsClientLoopback,
+    id: u64,
+    method: str,
+    params_json: str,
+    session_id: str,
+    base_url: str,
+    mut external_reqs: Vec<str>,
+    mut broken_assets: Vec<str>,
+    mut page_errors: Vec<str>,
+) -> Option<str> needs { std.sys.Net } {
+    let sess = if session_id.is_empty() { "" } else { ",\"sessionId\":\"$session_id\"" }
+    let req = "{\"id\":$id,\"method\":\"$method\",\"params\":$params_json$sess}"
+    if !ws_send_text(mut ws, req) { return .None }
+    let want_a = "\"id\":$id,"
+    let want_b = "\"id\":$id}"
+    for _ in 0..400u64 {
+        let .Some(msg) = ws_recv_text(mut ws) else { return .None }
+        if msg.contains("\"method\":\"Network.requestWillBeSent\"") {
+            let url = json_field_str(msg, "url")
+            if (url.starts_with("http://") || url.starts_with("https://")) && !url.starts_with(base_url) {
+                external_reqs.push(url)
+            }
+            continue
+        }
+        if msg.contains("\"method\":\"Network.responseReceived\"") {
+            let url = json_field_str(msg, "url")
+            if url.starts_with(base_url) && (msg.contains("\"status\":404") || msg.contains("\"status\":500")) {
+                broken_assets.push(url)
+            }
+            continue
+        }
+        if msg.contains("\"method\":\"Runtime.exceptionThrown\"") {
+            page_errors.push(json_field_str(msg, "text"))
+            continue
+        }
+        if msg.contains(want_a) || msg.contains(want_b) {
+            return .Some(msg)
+        }
+    }
+    .None
+}
+
+priv fn route_slug(route: str) -> str {
+    if route == "/" { return "home" }
+    let start: u64 = 0u64
+    while start < route.len() && route.byte(start) == '/' { start += 1u64 }
+    let trimmed = if start == 0u64 { route.clone() } else { route[start..route.len()].clone() }
+    trimmed.replace("/", "-")
+}
+
+priv fn decode_and_save_png(reply: str, out_path: str) -> bool needs { std.sys.Fs } {
+    let b64 = json_field_str(reply, "data")
+    if b64.is_empty() { return false }
+    let bytes_opt: Option<Vec<u8>> = try std.enc.base64_decode_vec(b64, .Standard)
+    let .Some(bytes) = bytes_opt else { return false }
+    (try std.sys.Fs.write(out_path, bytes)) is .Ok(_)
+}
+
+pub fn run_ui_verify(dist_dir: str, cli_routes: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Clock } {
+    if !ssn_core.exists_quiet(dist_dir) {
+        std.sys.Stdio.eprintln("ERROR: $dist_dir/ not found. Run './ssn build' first.")
+        return 1u8
+    }
+    let routes = if cli_routes.is_empty() { discover_routes(dist_dir) } else { cli_routes }
+    if routes.is_empty() {
+        std.sys.Stdio.eprintln("ERROR: Zero HTML routes discovered in $dist_dir/.")
+        return 1u8
+    }
+    let .Some(chrome_bin) = find_chrome() else {
+        std.sys.Stdio.eprintln("ERROR: Headless Chrome/Chromium not found (set CHROME_PATH).")
+        return 1u8
+    }
+    let _ = try std.sys.Fs.make_dir_all("test-results/shots")
+    let profile_dir = "target/chrome-cdp-profile"
+    let _ = try std.sys.Fs.make_dir_all(profile_dir)
+    let chrome_port_file = "$profile_dir/DevToolsActivePort"
+    let srv_port_file = "target/ssn-audit-port.txt"
+    if ssn_core.exists_quiet(chrome_port_file) { let _ = try std.sys.Fs.remove(chrome_port_file) }
+    if ssn_core.exists_quiet(srv_port_file) { let _ = try std.sys.Fs.remove(srv_port_file) }
+
+    let self_bin = match try std.sys.Process.self_path() { .Ok(p) => p, .Err(_) => "target/bin/ssn-audit" }
+    let srv_cmd = std.sys.command(self_bin)
+    srv_cmd.args = ["serve-bg", dist_dir.clone(), "0", srv_port_file.clone()]
+    let srv_opt: Option<std.sys.IoChild> = try std.sys.spawn_io(srv_cmd, std.sys.SpawnOptions.piped())
+    let .Some(srv_child) = srv_opt else {
+        std.sys.Stdio.eprintln("ERROR: failed to spawn static server")
+        return 1u8
+    }
+    let .Some((srv_port, _)) = wait_port_file(srv_port_file, false) else {
+        let _ = std.sys.IoChild.abort(move srv_child)
+        std.sys.Stdio.eprintln("ERROR: static server did not report bound port")
+        return 1u8
+    }
+    let chrome_cmd = std.sys.command(chrome_bin)
+    chrome_cmd.args = [
+        "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
+        "--hide-scrollbars", "--remote-debugging-port=0", "--user-data-dir=$profile_dir",
+        "about:blank",
+    ]
+    let ch_opt: Option<std.sys.IoChild> = try std.sys.spawn_io(chrome_cmd, std.sys.SpawnOptions.piped())
+    let .Some(ch_child) = ch_opt else {
+        let _ = http_get_loopback(srv_port, "/__ssn_shutdown")
+        let _ = try std.sys.IoChild.wait(move srv_child)
+        std.sys.Stdio.eprintln("ERROR: failed to spawn Chrome")
+        return 1u8
+    }
+    let ws_info = wait_port_file(chrome_port_file, true)
+    let .Some((ch_port, ws_path)) = ws_info else {
+        let _ = std.sys.IoChild.abort(move ch_child)
+        let _ = http_get_loopback(srv_port, "/__ssn_shutdown")
+        let _ = try std.sys.IoChild.wait(move srv_child)
+        std.sys.Stdio.eprintln("ERROR: Chrome DevToolsActivePort not ready")
+        return 1u8
+    }
+    let ws_res = ws_connect(ch_port, ws_path)
+    let .Ok(ws) = ws_res else {
+        let _ = std.sys.IoChild.abort(move ch_child)
+        let _ = http_get_loopback(srv_port, "/__ssn_shutdown")
+        let _ = try std.sys.IoChild.wait(move srv_child)
+        std.sys.Stdio.eprintln("ERROR: CDP WebSocket connection failed")
+        return 1u8
+    }
+
+    let base_url = "http://127.0.0.1:$srv_port"
+    let summary = std.bytes.Bytes.new()
+    summary.push_str("# UI, Mobile, Airgap & Light/Dark WCAG 2.1 AA Verification Summary\n\n")
+    summary.push_str("| Route | Viewport | Screenshot | Light | Dark | External Reqs | Broken Assets | JS Errors |\n")
+    summary.push_str("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+    let failed = false
+    let seq: u64 = 1u64
+
+    let vp_names: Vec<str> = ["desktop-1440", "mobile-390"]
+    let vp_widths: Vec<u64> = [1440u64, 390u64]
+    let vp_heights: Vec<u64> = [900u64, 844u64]
+    let vp_mobile: Vec<bool> = [false, true]
+
+    for route in routes {
+        let slug = route_slug(route)
+        for vpi in 0..2u64 {
+            let ext_reqs = Vec.new<str>()
+            let broken = Vec.new<str>()
+            let errs = Vec.new<str>()
+            let ct = cdp_call(mut ws, seq, "Target.createTarget", "{\"url\":\"about:blank\"}", "", base_url, mut ext_reqs, mut broken, mut errs)
+            seq += 1u64
+            let target_id = json_field_str(ct ?? "", "targetId")
+            let at = cdp_call(mut ws, seq, "Target.attachToTarget", "{\"targetId\":\"$target_id\",\"flatten\":true}", "", base_url, mut ext_reqs, mut broken, mut errs)
+            seq += 1u64
+            let sid = json_field_str(at ?? "", "sessionId")
+            let _ = cdp_call(mut ws, seq, "Page.enable", "{}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let _ = cdp_call(mut ws, seq, "Runtime.enable", "{}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let _ = cdp_call(mut ws, seq, "Network.enable", "{}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let mob_s = if vp_mobile[vpi] { "true" } else { "false" }
+            let vp_params = "{\"width\":${vp_widths[vpi]},\"height\":${vp_heights[vpi]},\"deviceScaleFactor\":1,\"mobile\":$mob_s}"
+            let _ = cdp_call(mut ws, seq, "Emulation.setDeviceMetricsOverride", vp_params, sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let _ = cdp_call(mut ws, seq, "Page.navigate", "{\"url\":\"$base_url$route\"}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            std.sys.Clock.sleep(std.time.millis(350i64))
+
+            let scroll_js = "window.scrollTo(0,document.body.scrollHeight);window.scrollTo(0,0);'ok'"
+            let _ = cdp_call(mut ws, seq, "Runtime.evaluate", "{\"expression\":\"$scroll_js\",\"returnByValue\":true}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let shot_name = "$slug-${vp_names[vpi]}.png"
+            let shot_path = "test-results/shots/$shot_name"
+            let shot_reply = cdp_call(mut ws, seq, "Page.captureScreenshot", "{\"format\":\"png\",\"captureBeyondViewport\":true}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let shot_ok = decode_and_save_png(shot_reply ?? "", shot_path)
+
+            let light_expr = ssn_core.json_escape(wcag_audit_js_expr(false))
+            let light_rep = cdp_call(mut ws, seq, "Runtime.evaluate", "{\"expression\":\"$light_expr\",\"returnByValue\":true}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let dark_expr = ssn_core.json_escape(wcag_audit_js_expr(true))
+            let dark_rep = cdp_call(mut ws, seq, "Runtime.evaluate", "{\"expression\":\"$dark_expr\",\"returnByValue\":true}", sid, base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+            let light_val = json_field_str(light_rep ?? "", "value")
+            let dark_val = json_field_str(dark_rep ?? "", "value")
+            let light_ok = light_val.contains("\"issues\":[]")
+            let dark_ok = dark_val.contains("\"issues\":[]")
+
+            if !shot_ok || !light_ok || !dark_ok || !ext_reqs.is_empty() || !broken.is_empty() || !errs.is_empty() {
+                failed = true
+                std.sys.Stdio.eprintln("FAIL $route (${vp_names[vpi]}): shot=$shot_ok light=$light_val dark=$dark_val ext=${ext_reqs.len()} broken=${broken.len()} js=${errs.len()}")
+            }
+            summary.push_str("| `$route` | ${vp_names[vpi]} | ${if shot_ok { "`shots/$shot_name`" } else { "FAIL" }} | ${if light_ok { "PASS" } else { "FAIL" }} | ${if dark_ok { "PASS" } else { "FAIL" }} | ${ext_reqs.len()} | ${broken.len()} | ${errs.len()} |\n")
+            let _ = cdp_call(mut ws, seq, "Target.closeTarget", "{\"targetId\":\"$target_id\"}", "", base_url, mut ext_reqs, mut broken, mut errs); seq += 1u64
+        }
+    }
+    ws_close(move ws)
+    let _ = std.sys.IoChild.abort(move ch_child)
+    let _ = http_get_loopback(srv_port, "/__ssn_shutdown")
+    let _ = try std.sys.IoChild.wait(move srv_child)
+    let _ = try std.sys.write_text("test-results/ui-verify-summary.md", summary.into_str_lossy())
+    if failed { 1u8 } else {
+        std.sys.Stdio.eprintln("OK: ui-verify passed across ${routes.len()} route(s) (1440px + 390px, light + dark).")
+        0u8
+    }
+}

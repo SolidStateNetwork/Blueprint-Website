@@ -44,6 +44,6 @@ You transform feature requests, refactors, and bug reports into proportional `L1
    - **Acceptance Criteria**: `[ ]` <public-seam test & edge case>
 
 ### Verification Gates
-- Fast Inner Check: `<quick-test>` and `node .agents/skills/ssn-dev/scripts/arch-seam-audit.mjs --strict`
-- Full Merge Gate: `node verify-governance.mjs` and `<full-test>`
+- Fast Inner Check: `<quick-test>` and `./ssn arch-seam-audit --strict`
+- Full Merge Gate: `./ssn verify-governance` and `<full-test>`
 ```

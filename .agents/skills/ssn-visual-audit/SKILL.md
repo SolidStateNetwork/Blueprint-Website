@@ -1,38 +1,42 @@
 ---
 name: ssn-visual-audit
-description: "Headless Chrome DevTools Protocol multi-viewport layout, offline network airgap guard, WCAG 2.1 AA contrast, CSS token extraction, technical SEO audit, and 2x showcase card renderer."
+description: "Pure-Blood Headless Chrome DevTools Protocol multi-viewport layout, offline network airgap guard, and light/dark WCAG 2.1 AA contrast auditor."
 license: MIT
 ---
 
-# SSN Headless CDP Visual, WCAG, Offline Airgap, Token & SEO Auditor
+# SSN Pure-Blood Headless CDP Visual, Airgap & WCAG Auditor
 
-Capture multi-viewport PNG screenshots, enforce zero external network leakage via CDP URL blocking, audit rendered DOM layout and WCAG 2.1 AA contrast, extract live CSS design tokens, validate technical SEO metadata, and render `@2x` product showcase cards using Node 22 native `WebSocket` and a local Chrome, Chromium, or Edge binary.
+Capture multi-viewport PNG screenshots (`1440x900` desktop and `390x844` mobile), enforce zero external network requests, audit rendered DOM structure and horizontal overflow, and verify light & dark WCAG 2.1 AA contrast using the pure-Blood loopback HTTP static server and RFC 6455 WebSocket CDP client in [`tools/ssn_audit/`](../../../tools/ssn_audit/cdp_audit.blood) (`static_server.blood`, `ws_loopback.blood`, `wcag_expr.blood`, `cdp_audit.blood`).
 
-## 1. Multi-Viewport Layout, WCAG, Airgap, Token & SEO Audit
+## 1. Run Verification
 
-Run [scripts/visual-audit.mjs](scripts/visual-audit.mjs) (backed by [scripts/dom-wcag-seo.mjs](scripts/dom-wcag-seo.mjs) and [../../lib/ssn-cdp.mjs](../../lib/ssn-cdp.mjs)) against a local HTML file or running loopback dev server:
+Build the static site first, then execute the native Blood CDP auditor via [`ssn`](../../../ssn):
 
-```bash
-node .agents/skills/ssn-visual-audit/scripts/visual-audit.mjs ./dist/index.html --size desktop,mobile --dpr 2 --offline --tokens --seo --strict --out ./shots --json
+```sh
+./ssn build
+./ssn ui-verify
 ```
 
-### Supported Flags
+To audit specific routes only:
 
-- `--size <list>`: comma-separated viewports (`desktop` = `1440x900`, `tablet` = `768x1024`, `mobile` = `390x844`, or custom `WxH`).
-- `--dpr <n>`: device scale factor (`1` or `2`, default `1` for audits, `2` for showcase cards).
-- `--full`: capture full document scroll height (capped at `16384px`).
-- `--offline` / `--allow-network`: block non-loopback `http://*`, `https://*`, `ws://*`, and `wss://*` requests via CDP (`--offline` is enabled by default for local HTML files and `--card`; pass `--allow-network` to permit remote assets on live URLs). Any attempted external request records `external-network-blocked` and fails `--strict`.
-- `--tokens`: extract `:root` CSS custom properties (`--*`), computed palette colors, font families, font-size scale, border radii, and spacing tokens from the live DOM.
-- `--seo`: evaluate `<html lang>`, `<title>`, meta `description`, `viewport`, `robots`, canonical URL, OpenGraph tags, heading hierarchy, image `alt` coverage, crawlable links, and JSON-LD `schema.org` blocks.
-- `--out <dir>`: output directory for PNG captures and `audit-report.json` (default `./shots`).
-- `--strict`: exit non-zero when layout, image, console, contrast, external network, or `--seo` issues are detected.
-- `--dry-run`: validate arguments, target resolution, and browser availability without launching a headless browser.
-- `CHROME_PATH`: optional environment override pointing to a local Chrome, Chromium, or Edge executable.
-
-## 2. Offline `@2x` Showcase Card Rendering
-
-Render `@2x` hero, split-comparison, metric, or changelog cards from a JSON specification via [scripts/showcase-card.mjs](scripts/showcase-card.mjs) with zero external fonts or network calls:
-
-```bash
-node .agents/skills/ssn-visual-audit/scripts/visual-audit.mjs --card ./cards.spec.json --out ./shots --json
+```sh
+./ssn ui-verify / /impressum
 ```
+
+For manual browser inspection, launch the loopback static server:
+
+```sh
+./ssn preview 4321
+```
+
+## 2. Checks Performed Per Route & Viewport
+
+1. **Auto-route discovery:** Scans `dist/**/*.html` and sorts `/` first and `/404` last.
+2. **Screenshots:** Captures full-page PNGs into `test-results/shots/<slug>-{desktop-1440,mobile-390}.png` and writes `test-results/ui-verify-summary.md`.
+3. **Airgap & Runtime Hygiene:** Records any external HTTP/HTTPS request, 404/500 asset response, or runtime JS exception; fails non-zero if any occur.
+4. **DOM & WCAG 2.1 AA (Light + Dark):**
+   - Viewport meta tag, `<html lang>`, non-empty `<title>`, exactly one `<h1>`, exactly one `<main>`, labeled `<nav>` regions, strict heading order, image `alt`/`naturalWidth`/dimensions, valid in-page `#anchor` targets.
+   - Zero horizontal overflow (`scrollWidth <= innerWidth`).
+   - Settled computed contrast `>= 4.5:1` for body text and `>= 3.0:1` for large text in both default light and `[data-theme="dark"]` modes (temporarily disabling CSS transitions while sampling).
+   - Mobile `390px`: input font size `>= 16px` (prevent iOS zoom) and tap target dimensions `>= 44x44px` (excluding inline prose links and `1x1` `.sr-only` skip links).
+5. **Custom Browser Binary:** Set `CHROME_PATH` to override auto-detection (`/usr/bin/google-chrome`, `chromium`, `chromium-browser`).

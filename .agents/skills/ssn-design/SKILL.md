@@ -63,7 +63,7 @@ Apply these five baseline rules whenever authoring `DESIGN.md` or implementing U
 
 ### 5. Concise, Meaningful Code Comments
 - Keep comments short and focused on *why* a token, z-index layer, media query, or browser workaround exists.
-- Remove decorative ASCII banners, changelog headers, and comments that merely restate the CSS rule or JSX element immediately below them.
+- Remove decorative ASCII banners, changelog headers, and comments that merely restate the CSS rule or HTML element immediately below them.
 - Document non-obvious invariants (for example, why a specific contrast pair is locked above 4.5:1 or why a layer sits above a sticky header).
 
 ## Completion Checklist

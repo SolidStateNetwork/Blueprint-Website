@@ -7,7 +7,7 @@ invocation: user
 
 # Higgsfield & Nano Banana 3 Web Asset Pipeline (`higgsfield-web-assets`)
 
-Load this skill before calling Higgsfield MCP (`https://mcp.higgsfield.ai/mcp`) or `@higgsfield/cli` to generate, edit, upscale, or animate any website visual. Do not load for pure CSS/SVG code edits that spend zero credits.
+Load this skill before calling Higgsfield MCP (`https://mcp.higgsfield.ai/mcp`) or Higgsfield CLI to generate, edit, upscale, or animate any website visual. Do not load for pure CSS/SVG code edits that spend zero credits.
 
 ## 1. Mandatory Credit-Protection Sequence
 
@@ -16,17 +16,12 @@ Load this skill before calling Higgsfield MCP (`https://mcp.higgsfield.ai/mcp`) 
 3. **Low-Res Concepts First (`1K` or `2K`):**
    - Check available credit balance before starting generation jobs.
    - Use **Nano Banana 3** with `Thinking: Medium` (default) or `High` for complex multi-object compositions.
-   - For product cutouts, floating UI props, or parallax foreground layers: request `Format: PNG` or `WEBP` with `Background: Transparent`.
-   - For crisp brand marks, icons, or flat vector graphics: request `Format: SVG`.
-   - Pass up to 14 reference images (`References`) when consistent product geometry, lighting, or brand style across sections is required.
-4. **Targeted Single-Object Edits Instead of Full Re-Runs:**
-   - When refining a single object, color, shadow, or headline in an existing asset, pass that image as a reference and run a targeted Nano Banana 3 single-object edit with exact HEX codes rather than regenerating the entire scene.
-5. **Layer Splitting, Upscaling & Video (Approved Winners Only):**
-   - Split approved hero compositions into `3-6` transparent layers for subtle scroll parallax or interactive React 19 showcases.
-   - Only upscale approved winners to `4K`/`8K` or animate an approved still frame into video.
+   - Request `Format: PNG` or `WEBP` with `Background: Transparent` for cutouts and foreground layers, and `Format: SVG` for crisp flat marks.
+4. **Targeted Single-Object Edits:** Refine existing winners via single-object edits with exact HEX codes rather than regenerating entire scenes.
+5. **Layer Splitting, Upscaling & Video (Approved Winners Only):** Only upscale approved winners to `4K`/`8K` or animate an approved still frame into video.
 
-## 2. Astro Performance, LCP & Provenance
+## 2. Static Performance, LCP & Provenance
 
-- **Responsive Optimization (`MediaStage.astro` & `astro:assets`):** Store raster source masters in `src/assets/` and render single images, stacked Nano Banana 3 transparent layers, or poster-backed videos through `src/components/MediaStage.astro` (or Astro's `<Picture formats={["avif", "webp"]} />`) with explicit `width`, `height`, and descriptive `alt` text. Place verified static SVGs or video files in `public/media/`.
-- **LCP & Motion Hygiene:** Pass `priority={true}` (`loading="eager"`, `fetchpriority="high"`) strictly on the single primary above-the-fold hero visual; keep below-the-fold media lazy-loaded. Always provide `posterSrc` so `prefers-reduced-motion: reduce` displays a static frame.
-- **Verified Manifest (`assets/manifest.json`):** Log every generated or edited asset (`id`, `slot`, `model`, `prompt`, `references`, `format`, `background`, `resolution`, `credits`, `outputPath`, `createdAt`) and keep `totalCreditsSpent` equal to the exact sum of logged `credits` (enforced by `npm run verify:lexicon`). Never commit API keys, session tokens, or `.higgsfield/` files.
+- **CLS-Safe Media (`src/components/media_stage.blood`):** Store static assets in `public/media/` and render single images, stacked Nano Banana 3 transparent layers, or poster-backed videos through `render_media_image`, `render_media_layers`, or `render_media_video` with explicit `width`, `height`, and descriptive `alt` text.
+- **LCP & Motion Hygiene:** Pass `priority: true` (`loading="eager"`, `fetchpriority="high"`) strictly on the single primary above-the-fold hero visual; keep below-the-fold media lazy-loaded. Always provide `poster_src` so `prefers-reduced-motion: reduce` displays a static frame.
+- **Verified Manifest (`assets/manifest.json`):** Log every generated or edited asset (`id`, `slot`, `model`, `prompt`, `references`, `format`, `background`, `resolution`, `credits`, `outputPath`, `createdAt`) and keep `totalCreditsSpent` equal to the exact sum of logged `credits` (enforced by `./ssn verify-lexicon`). Never commit API keys, session tokens, or `.higgsfield/` files.

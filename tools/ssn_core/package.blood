@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+Package {
+    name: "ssn_core"
+    src: "."
+    caps: [.Fs, .Env, .Clock]
+    test_caps: [.Fs, .Env]
+}

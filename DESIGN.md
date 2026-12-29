@@ -5,8 +5,8 @@ Single source of truth for visual tokens, fluid typography, inverted/dark surfac
 ## 1. Design Dial
 
 - **ENERGY:** `2 / 5` (confident editorial clarity; adjust per client brief in `docs/BRIEF.md`)
-- **RHYTHM:** `2 / 5` (generous whitespace, clean 12-column grid, scannable hierarchy)
-- **MOTION:** `2 / 5` (purposeful scroll/layer transitions only; full `prefers-reduced-motion: reduce` fallback)
+- **RHYTHM:** `2 / 5` (generous whitespace, clean responsive CSS Grid, scannable hierarchy)
+- **MOTION:** `2 / 5` (purposeful transitions only; full `prefers-reduced-motion: reduce` fallback)
 
 ## 2. Color Tokens (`src/styles/tokens.css`)
 
@@ -30,15 +30,15 @@ Single source of truth for visual tokens, fluid typography, inverted/dark surfac
 
 ## 3. Typography & Fluid Display Scale (100% Self-Hosted)
 
-- **UI / Display:** `Inter` (`@fontsource/inter`, weights `400`, `500`, `600`, `700`)
-- **Technical / Labels:** `JetBrains Mono` (`@fontsource/jetbrains-mono`, weights `400`, `500`)
-- **Fluid Display Classes (`tokens.css`):**
+- **UI / Display:** `Inter` (self-hosted `.woff2` under `public/fonts/`, weights `400`, `500`, `600`, `700`)
+- **Technical / Labels:** `JetBrains Mono` (self-hosted `.woff2` under `public/fonts/`, weights `400`, `500`)
+- **Fluid Display Classes (`src/styles/site.css`):**
   - `.text-fluid-hero` (`--site-text-hero: clamp(2rem, 1.35rem + 2.8vw, 3.5rem)`, line-height `1.12`)
   - `.text-fluid-section` (`--site-text-section: clamp(1.5rem, 1.25rem + 1.1vw, 2.125rem)`, line-height `1.2`)
-- **Zero External Font CDNs:** Replace packages via `@fontsource/*` / `@fontsource-variable/*` or local `public/fonts/*.woff2` when a client specifies custom brand fonts.
+- **Zero External Font CDNs:** Replace `.woff2` files under `public/fonts/` and update `@font-face` rules in `src/styles/tokens.css` when a client specifies custom brand fonts.
 
 ## 4. Breakpoints & Verification Viewports
 
-- **Mobile:** `390px` (mandatory Playwright + `axe-core` capture width)
-- **Tablet:** `768px` (`md:`)
-- **Desktop:** `1440px` (mandatory Playwright + `axe-core` capture width)
+- **Mobile:** `390px` (mandatory Headless Chrome CDP capture width via `./ssn ui-verify`)
+- **Tablet:** `768px` (`min-width: 48rem`)
+- **Desktop:** `1440px` (mandatory Headless Chrome CDP capture width via `./ssn ui-verify`)

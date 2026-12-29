@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+@derive(Eq, Show)
+pub struct StackDetection {
+    pub stacks: Vec<str>
+    pub frameworks: Vec<str>
+    pub has_ui: bool
+}
+
+pub fn supported_stacks() -> Vec<str> {
+    ["blood"]
+}
+
+pub fn detect_project_stack(root: str) -> StackDetection needs { std.sys.Fs } {
+    let stacks = Vec.new<str>()
+    let frameworks = Vec.new<str>()
+    let has_ws = exists_quiet(std.path.join(root, "workspace.blood"))
+    let has_pkg = exists_quiet(std.path.join(root, "package.blood"))
+    let has_src_pkg = exists_quiet(std.path.join(root, "src/package.blood"))
+    let has_blood = has_ws || has_pkg || has_src_pkg
+    if !has_blood {
+        let scan_dirs: Vec<str> = [root.clone(), std.path.join(root, "src"), std.path.join(root, "tools")]
+        for d in scan_dirs {
+            if (try std.sys.Fs.list(d)) is .Ok(entries) {
+                for e in entries {
+                    if e.kind is .File && e.name.ends_with(".blood") {
+                        has_blood = true
+                    }
+                }
+            }
+        }
+    }
+    if has_blood {
+        stacks.push("blood")
+    }
+    if exists_quiet(std.path.join(root, "src/components/base_layout.blood"))
+        || exists_quiet(std.path.join(root, "src/styles/tokens.css"))
+    {
+        frameworks.push("blood-static-site")
+    }
+    let has_ui = !frameworks.is_empty()
+        || exists_quiet(std.path.join(root, "DESIGN.md"))
+        || exists_quiet(std.path.join(root, "UX.md"))
+        || exists_quiet(std.path.join(root, "src/styles/tokens.css"))
+    StackDetection { stacks, frameworks, has_ui }
+}

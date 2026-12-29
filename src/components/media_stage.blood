@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub struct MediaLayer {
+    pub src: str
+    pub alt: str = ""
+}
+
+pub fn render_media_image(
+    src: str,
+    alt: str,
+    width: u64,
+    height: u64,
+    priority: bool,
+) -> str {
+    let loading = if priority { "eager" } else { "lazy" }
+    let decoding = if priority { "sync" } else { "async" }
+    let fp = if priority { " fetchpriority=\"high\"" } else { "" }
+    "<figure class=\"site-media-stage\" style=\"aspect-ratio: $width / $height;\"><img src=\"${esc_attr(safe_url(src))}\" alt=\"${esc_attr(alt)}\" width=\"$width\" height=\"$height\" loading=\"$loading\" decoding=\"$decoding\"$fp class=\"site-media-fill\"></figure>\n"
+}
+
+pub fn render_media_layers(
+    layers: Vec<MediaLayer>,
+    fallback_alt: str,
+    width: u64,
+    height: u64,
+    priority: bool,
+) -> str {
+    let loading = if priority { "eager" } else { "lazy" }
+    let decoding = if priority { "sync" } else { "async" }
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("<figure class=\"site-media-stage\" style=\"aspect-ratio: $width / $height;\">\n")
+    for idx in 0..layers.len() {
+        let layer = layers[idx].clone()
+        let alt_empty = layer.alt.is_empty() && (idx != 0 || fallback_alt.is_empty())
+        let hidden = if alt_empty { " aria-hidden=\"true\"" } else { "" }
+        let fp = if priority && idx == 0 { " fetchpriority=\"high\"" } else { "" }
+        let alt_esc = if layer.alt.is_empty() && idx == 0 { esc_attr(fallback_alt) } else { esc_attr(layer.alt) }
+        out.push_str("  <img src=\"${esc_attr(safe_url(layer.src))}\" alt=\"$alt_esc\"$hidden width=\"$width\" height=\"$height\" loading=\"$loading\" decoding=\"$decoding\"$fp class=\"site-media-layer\">\n")
+    }
+    out.push_str("</figure>\n")
+    out.into_str_lossy()
+}
+
+pub fn render_media_video(
+    video_src: str,
+    poster_src: str,
+    alt: str,
+    width: u64,
+    height: u64,
+) -> str {
+    let cls = if poster_src.is_empty() { "site-media-fill" } else { "site-media-fill site-media-video-has-poster" }
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("<figure class=\"site-media-stage\" style=\"aspect-ratio: $width / $height;\">\n")
+    out.push_str("  <video src=\"${esc_attr(safe_url(video_src))}\" poster=\"${esc_attr(safe_url(poster_src))}\" width=\"$width\" height=\"$height\" autoplay muted loop playsinline preload=\"metadata\" aria-label=\"${esc_attr(alt)}\" data-reduced-motion-video class=\"$cls\"></video>\n")
+    if !poster_src.is_empty() {
+        out.push_str("  <img src=\"${esc_attr(safe_url(poster_src))}\" alt=\"${esc_attr(alt)}\" width=\"$width\" height=\"$height\" loading=\"lazy\" decoding=\"async\" class=\"site-media-fill site-media-poster\">\n")
+    }
+    out.push_str("</figure>\n")
+    out.into_str_lossy()
+}

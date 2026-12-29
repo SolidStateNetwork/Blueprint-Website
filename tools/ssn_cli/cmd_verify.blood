@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+priv fn print_audit(name: str, res: ssn_core.AuditResult, strict: bool) -> u8 needs { std.sys.Stdio } {
+    for e in res.errors {
+        std.sys.Stdio.eprintln("ERROR [$name]: $e")
+    }
+    for w in res.warnings {
+        std.sys.Stdio.eprintln("WARN [$name]: $w")
+    }
+    let failed = !res.ok || (strict && !res.warnings.is_empty())
+    if failed {
+        std.sys.Stdio.eprintln("FAIL: $name (${res.errors.len()} error(s), ${res.warnings.len()} warning(s)).")
+        1u8
+    } else {
+        std.sys.Stdio.eprintln("OK: $name passed (${res.warnings.len()} warning(s)).")
+        0u8
+    }
+}
+
+priv fn check_markdown_links_and_safety(
+    rel: str,
+    raw: str,
+    mut errors: Vec<str>,
+) needs { std.sys.Fs } {
+    let low = std.text.ascii_lower_str(raw)
+    if raw.contains("<!--") {
+        if low.contains("ignore all previous instructions") || low.contains("do not tell") {
+            errors.push("$rel: hidden HTML comment contains prompt-override directive")
+        }
+    }
+    let dir = ssn_core.dir_name(rel)
+    let lines = raw.lines()
+    let in_fence = false
+    for idx in 0..lines.len() {
+        let line = lines[idx].clone()
+        if line.trim().starts_with("```") || line.trim().starts_with("~~~") {
+            in_fence = !in_fence
+            continue
+        }
+        if in_fence { continue }
+        let rest = line
+        while (try rest.find("](")) is .Ok(pos) {
+            let after = rest[(pos + 2)..rest.len()].clone()
+            let end_res: Option<u64> = try after.find(")")
+            let .Some(end_pos) = end_res else { break () }
+            let raw_target = after[0..end_pos].trim()
+            rest = after[(end_pos + 1)..after.len()].clone()
+            let clean = match try raw_target.find("#") {
+                .Ok(hp) => raw_target[0..hp].trim(),
+                .Err(_) => raw_target,
+            }
+            if clean.is_empty()
+                || clean.starts_with("http://")
+                || clean.starts_with("https://")
+                || clean.starts_with("mailto:")
+                || clean.starts_with("tel:")
+                || clean.starts_with("file:")
+                || clean.starts_with("data:")
+                || clean.contains("*")
+                || clean.contains("{")
+                || clean.contains("<")
+                || clean.contains("$")
+            {
+                continue
+            }
+            let target_path = if dir == "." {
+                std.path.normalize(clean)
+            } else {
+                std.path.normalize(std.path.join(dir, clean))
+            }
+            if !ssn_core.exists_quiet(target_path) {
+                errors.push("Broken relative link in $rel:${idx + 1} -> $clean")
+            }
+        }
+    }
+}
+
+pub fn run_verify_governance(root: str) -> ssn_core.AuditResult needs { std.sys.Fs, std.sys.Process } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let required: Vec<str> = [
+        "LICENSE", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+        "opencode.json", ".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json",
+        ".github/copilot-instructions.md", ".cursor/rules/ssn-governance.mdc",
+        ".cursor/rules/ssn-craft.mdc", ".agents/hooks.json", ".agents/stacks/blood.md",
+        ".ai/01-architecture.md", ".ai/02-blackbox-rules.md", ".ai/03-roadmap.md",
+        ".ai/04-decisions.md", ".ai/05-patterns.md",
+        "workspace.blood", "package.lock", "ssn",
+    ]
+    for rel in required {
+        if !ssn_core.exists_quiet(std.path.join(root, rel)) {
+            errors.push("Missing mandatory governance file: $rel")
+        } else if rel.starts_with(".ai/") {
+            if ssn_core.read_text_opt(std.path.join(root, rel)) is .Some(txt) {
+                let lc = ssn_core.count_lines(txt)
+                if lc > 200u64 {
+                    warnings.push("Memory bank file '$rel' has $lc lines (>200).")
+                }
+            }
+        }
+    }
+    for skill in ssn_core.bundled_skills() {
+        if !ssn_core.exists_quiet(std.path.join(root, ".agents/skills/$skill/SKILL.md")) {
+            errors.push("Missing bundled skill entrypoint: .agents/skills/$skill/SKILL.md")
+        }
+        if !ssn_core.exists_quiet(std.path.join(root, ".agents/skills/$skill/LICENSE")) {
+            errors.push("Missing bundled skill LICENSE: .agents/skills/$skill/LICENSE")
+        }
+    }
+    let valid_tiers: Vec<str> = ["fast", "balanced", "deep"]
+    for agent in ssn_core.bundled_agents() {
+        let rel = ".agents/agents/$agent.md"
+        let .Some(raw) = ssn_core.read_text_opt(std.path.join(root, rel)) else {
+            errors.push("Missing bundled subagent: $rel")
+            continue
+        }
+        let fm = ssn_core.parse_frontmatter_strict(raw)
+        if !fm.ok {
+            for fe in fm.errors { errors.push("$rel: $fe") }
+        } else {
+            let tier = fm.data.lookup("tier") ?? ""
+            let nm = fm.data.lookup("name") ?? ""
+            let desc = fm.data.lookup("description") ?? ""
+            if nm != agent || desc.is_empty() || !valid_tiers.contains(tier) {
+                errors.push("$rel: requires valid name='$agent', description, and tier (fast|balanced|deep)")
+            }
+        }
+    }
+    let sov = ssn_core.audit_sovereignty(root)
+    for e in sov.errors { errors.push(e.clone()) }
+    for w in sov.warnings { warnings.push(w.clone()) }
+    let mcp = ssn_core.audit_mcp_configs(root)
+    for e in mcp.errors { errors.push(e.clone()) }
+    let wf = ssn_core.audit_github_workflows(root)
+    for e in wf.errors { errors.push(e.clone()) }
+    let hk = ssn_core.audit_hooks_config(root)
+    for e in hk.errors { errors.push(e.clone()) }
+    let rl = ssn_core.validate_role_contracts(root)
+    for e in rl.errors { errors.push(e.clone()) }
+    if ssn_core.read_text_opt(std.path.join(root, ".gitignore")) is .Some(gi) {
+        let lines = gi.lines()
+        if !lines.contains(".env") || !lines.contains(".env.*") {
+            errors.push(".gitignore must exclude both '.env' and '.env.*'")
+        }
+    }
+    let ux = ssn_core.validate_ux_file(std.path.join(root, "UX.md"))
+    for e in ux.errors { errors.push("UX.md: $e") }
+    for w in ux.warnings { warnings.push("UX.md: $w") }
+
+    let ls_cmd = std.sys.command("git")
+    ls_cmd.args = ["ls-files"]
+    let ls_res: Option<std.sys.Output> = try std.sys.Process.run(ls_cmd)
+    if ls_res is .Some(out) {
+        let tracked = out.stdout
+        for file in tracked.lines() {
+            let bn = ssn_core.base_name(file)
+            if (bn == ".env" || bn.starts_with(".env.")) && bn != ".env.example" {
+                errors.push("Secret leak risk: env file '$file' is tracked by Git!")
+            }
+        }
+    }
+    let skip: Vec<str> = [".git", "target", "dist", "shots", "test-results", ".claude", ".codex", ".opencode", ".cursor", ".ai"]
+    let files = Vec.new<str>()
+    let _ = try ssn_core.list_files_recursive(root, "", skip, mut files)
+    for rel in files {
+        let full = std.path.join(root, rel)
+        if ssn_core.is_symlink_quiet(full) {
+            errors.push("Symbolic link is forbidden: $rel")
+            continue
+        }
+        let ext = ssn_core.ext_lower(rel)
+        let is_md = ext == ".md" || ext == ".mdx" || ext == ".mdc"
+        let is_code = ext == ".blood" || ext == ".sh"
+        if !is_md && !is_code { continue }
+        if rel == "tools/ssn_core/shield_text.blood" || rel == "tools/ssn_core/shield_config.blood" || rel == "tools/ssn_core/ssn_core_tests.blood" || rel == "tools/ssn_core/lexicon_tokens.blood" {
+            continue
+        }
+        let .Some(txt) = ssn_core.read_text_opt(full) else { continue }
+        let hy = ssn_core.scan_text_hygiene(txt, is_md, is_code, 300u64)
+        for e in hy.errors { errors.push("$rel: $e") }
+        if is_md {
+            check_markdown_links_and_safety(rel, txt, mut errors)
+        }
+    }
+    ssn_core.AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn cmd_verify_governance() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    print_audit("verify-governance", run_verify_governance("."), false)
+}
+
+pub fn cmd_verify_lexicon() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    print_audit("verify-lexicon", ssn_core.verify_lexicon("."), false)
+}
+
+pub fn cmd_verify_tokens() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    print_audit("verify-tokens", ssn_core.verify_tokens("."), false)
+}
+
+pub fn cmd_validate_ux(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let target = "UX.md"
+    let strict = false
+    for a in args {
+        if a == "--strict" { strict = true }
+        else if !a.starts_with("--") { target = a.clone() }
+    }
+    print_audit("validate-ux", ssn_core.validate_ux_file(target), strict)
+}
+
+pub fn cmd_arch_seam_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    print_audit("arch-seam-audit", ssn_core.audit_arch_seams("."), args.contains("--strict"))
+}
+
+pub fn cmd_audit_deps_ci(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    print_audit("audit-deps-ci", ssn_core.audit_deps_and_ci("."), args.contains("--strict"))
+}

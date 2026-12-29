@@ -10,7 +10,7 @@ fi
 # Block forbidden files
 while IFS= read -r file; do
   case "$file" in
-    .env|.env.*|*.key|*.pem|.higgsfield/*|test-results/*|playwright-report/*)
+    .env|.env.*|*.key|*.pem|.higgsfield/*|test-results/*)
       if [ "$file" != ".env.example" ]; then
         echo "BLOCKED: Forbidden file staged for commit: $file" >&2
         exit 1
@@ -19,15 +19,21 @@ while IFS= read -r file; do
   esac
 done <<< "$staged_files"
 
-# Block high-confidence secret patterns in staged diffs (exclude hook/verifier regex definitions)
-if git diff --cached --unified=0 -- . ':!.githooks/pre-commit' ':!.agents/scripts/verify-lexicon-completeness.mjs' | grep -E '^\+.*(ghp_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|HIGGSFIELD_API_KEY=.+)' >/dev/null; then
+# Block high-confidence secret patterns in staged diffs (exclude hook/verifier definitions)
+if git diff --cached --unified=0 -- . \
+  ':!.githooks/pre-commit' \
+  ':!tools/ssn_core/shield_text.blood' \
+  ':!tools/ssn_core/shield_config.blood' \
+  ':!tools/ssn_core/lexicon_tokens.blood' \
+  ':!tools/ssn_core/ssn_core_tests.blood' \
+  | grep -E '^\+.*(ghp_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|HIGGSFIELD_API_KEY=.+)' >/dev/null; then
   echo "BLOCKED: Potential secret detected in staged changes. Redact before committing." >&2
   exit 1
 fi
 
-# Run SolidStateNetwork zero-dependency governance shield when present
-if [ -f "verify-governance.mjs" ]; then
-  node verify-governance.mjs
+# Run SolidStateNetwork pure-Blood governance shield when present
+if [ -x "./ssn" ]; then
+  ./ssn verify-governance
 fi
 
 exit 0

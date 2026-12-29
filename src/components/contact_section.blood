@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn render_contact_section(cfg: SiteConfig, id: str) -> str {
+    let du = is_informal(cfg)
+    let has_form = !cfg.formEndpoint.trim().is_empty()
+    let lead = if has_form {
+        if du { "Sende uns dein Anliegen über das Formular oder kontaktiere uns direkt per E-Mail." }
+        else { "Senden Sie uns Ihr Anliegen über das Formular oder kontaktieren Sie uns direkt per E-Mail." }
+    } else {
+        if du { "Schreib uns direkt per E-Mail oder nutze die schnelle Kopierfunktion." }
+        else { "Schreiben Sie uns direkt per E-Mail oder kopieren Sie die Adresse mit einem Klick." }
+    }
+    let copied = if du { "E-Mail-Adresse in die Zwischenablage kopiert." } else { "E-Mail-Adresse in die Zwischenablage kopiert." }
+    let copy_err = if du { "Kopieren nicht möglich – bitte Adresse manuell markieren." } else { "Kopieren nicht möglich – bitte Adresse manuell markieren." }
+    let grid_cls = if has_form { "site-contact-grid site-contact-grid-with-form" } else { "site-contact-grid" }
+    let out = std.bytes.Bytes.with_capacity(1536)
+    out.push_str("<section id=\"${esc_attr(id)}\" class=\"site-section site-section-surface\">\n")
+    out.push_str("  <div class=\"site-container\">\n    <div class=\"$grid_cls\">\n")
+    out.push_str("      <div class=\"site-contact-info\">\n")
+    out.push_str("        <h2 class=\"text-fluid-section\">Kontakt</h2>\n")
+    out.push_str("        <p class=\"site-card-text\">${esc(lead)}</p>\n")
+    out.push_str("        <div data-contact-card class=\"site-contact-card\">\n")
+    out.push_str("          <p class=\"site-eyebrow-muted\">E-Mail</p>\n")
+    out.push_str("          <p class=\"site-contact-value\">${esc(cfg.contactEmail)}</p>\n")
+    if sanitize_tel_href(cfg.legal.phone) is .Some(tel_href) {
+        out.push_str("          <div class=\"site-contact-phone\">\n")
+        out.push_str("            <p class=\"site-eyebrow-muted\">Telefon</p>\n")
+        out.push_str("            <a href=\"${esc_attr(safe_url(tel_href))}\" class=\"site-contact-tel\">${esc(cfg.legal.phone)}</a>\n")
+        out.push_str("          </div>\n")
+    }
+    out.push_str("          <div class=\"site-actions\">\n")
+    out.push_str("            <a href=\"${esc_attr(safe_url("mailto:${cfg.contactEmail}"))}\" class=\"site-btn-primary\">E-Mail schreiben</a>\n")
+    out.push_str("            <button type=\"button\" data-copy-email=\"${esc_attr(cfg.contactEmail)}\" data-copied-msg=\"${esc_attr(copied)}\" data-copy-failed-msg=\"${esc_attr(copy_err)}\" class=\"site-btn-secondary\">E-Mail kopieren</button>\n")
+    out.push_str("          </div>\n")
+    out.push_str("          <p data-copy-status role=\"status\" aria-live=\"polite\" class=\"site-status-line\"></p>\n")
+    out.push_str("        </div>\n      </div>\n")
+    if has_form {
+        out.push_str(render_contact_form(cfg, id, du))
+    }
+    out.push_str("    </div>\n  </div>\n</section>\n")
+    out.into_str_lossy()
+}
+
+priv fn render_contact_form(cfg: SiteConfig, id: str, du: bool) -> str {
+    let name_lbl = if du { "Dein Name" } else { "Ihr Name" }
+    let mail_lbl = if du { "Deine E-Mail-Adresse" } else { "Ihre E-Mail-Adresse" }
+    let msg_lbl = if du { "Deine Nachricht" } else { "Ihre Nachricht" }
+    let ok_msg = if du { "Vielen Dank! Deine Nachricht wurde erfolgreich übermittelt." } else { "Vielen Dank! Ihre Nachricht wurde erfolgreich übermittelt." }
+    let err_msg = if du { "Die Übermittlung ist fehlgeschlagen. Bitte nutze direkt die angegebene E-Mail-Adresse." } else { "Die Übermittlung ist fehlgeschlagen. Bitte nutzen Sie direkt die angegebene E-Mail-Adresse." }
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_str("      <form method=\"POST\" action=\"${esc_attr(safe_url(cfg.formEndpoint))}\" data-contact-form data-sending-label=\"Wird gesendet …\" data-submit-label=\"Nachricht senden\" data-success-msg=\"${esc_attr(ok_msg)}\" data-error-msg=\"${esc_attr(err_msg)}\" class=\"site-form\">\n")
+    out.push_str("        <div class=\"site-honeypot\" aria-hidden=\"true\"><label>Website<input type=\"text\" name=\"website_url\" tabindex=\"-1\" autocomplete=\"off\"></label></div>\n")
+    out.push_str("        <div><label for=\"${esc_attr(id)}-name\" class=\"site-label\">${esc(name_lbl)}</label><input id=\"${esc_attr(id)}-name\" name=\"name\" type=\"text\" required autocomplete=\"name\" class=\"site-input\"></div>\n")
+    out.push_str("        <div><label for=\"${esc_attr(id)}-email\" class=\"site-label\">${esc(mail_lbl)}</label><input id=\"${esc_attr(id)}-email\" name=\"email\" type=\"email\" required autocomplete=\"email\" class=\"site-input\"></div>\n")
+    out.push_str("        <div><label for=\"${esc_attr(id)}-message\" class=\"site-label\">${esc(msg_lbl)}</label><textarea id=\"${esc_attr(id)}-message\" name=\"message\" rows=\"4\" required class=\"site-textarea\"></textarea></div>\n")
+    out.push_str("        <label class=\"site-checkbox-row\"><input type=\"checkbox\" name=\"privacy_accepted\" value=\"true\" required><span>Ich habe die <a href=\"/datenschutz\">Datenschutzerklärung</a> gelesen und stimme der Verarbeitung meiner Anfrage zu.</span></label>\n")
+    out.push_str("        <div class=\"site-actions\"><button type=\"submit\" class=\"site-btn-primary\">Nachricht senden</button><p data-form-status role=\"status\" aria-live=\"polite\" class=\"site-status-line\"></p></div>\n")
+    out.push_str("      </form>\n")
+    out.into_str_lossy()
+}
+
+pub fn contact_script() -> str {
+    "document.querySelectorAll('[data-copy-email]').forEach((b)=>{b.addEventListener('click',async()=>{const e=b.getAttribute('data-copy-email')||'';const st=b.closest('[data-contact-card]')?.querySelector('[data-copy-status]');try{await navigator.clipboard.writeText(e);if(st){st.className='site-status-line';st.textContent=b.getAttribute('data-copied-msg')||'';}}catch{if(st){st.className='site-status-line site-status-error';st.textContent=b.getAttribute('data-copy-failed-msg')||'';}}});});document.querySelectorAll('[data-contact-form]').forEach((f)=>{f.addEventListener('submit',async(ev)=>{ev.preventDefault();const d=new FormData(f);if(String(d.get('website_url')||'').trim()!=='')return;const btn=f.querySelector('button[type=submit]');const st=f.querySelector('[data-form-status]');if(btn){btn.disabled=true;btn.textContent=f.getAttribute('data-sending-label')||'…';}try{const r=await fetch(f.action,{method:'POST',headers:{Accept:'application/json'},body:d});if(!r.ok)throw new Error('HTTP '+r.status);f.reset();if(st){st.className='site-status-line';st.textContent=f.getAttribute('data-success-msg')||'';}}catch{if(st){st.className='site-status-line site-status-error';st.textContent=f.getAttribute('data-error-msg')||'';}}finally{if(btn){btn.disabled=false;btn.textContent=f.getAttribute('data-submit-label')||'';}}});});"
+}

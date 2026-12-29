@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub struct PageMeta {
+    pub title: str
+    pub description: str
+    pub pathname: str
+    pub css_href: str
+    pub og_image: str = ""
+    pub locale: str = "de-DE"
+    pub noindex: bool = false
+    pub schema_nodes: Vec<str> = []
+    pub alternates: Vec<AlternateLink> = []
+}
+
+priv fn build_og_locale(locale: str) -> str {
+    locale.replace("-", "_")
+}
+
+priv fn build_graph_json(cfg: SiteConfig, locale: str, extra_nodes: Vec<str>) -> str {
+    let dom = esc_json_str(normalize_domain(cfg.domain))
+    let brand = esc_json_str(cfg.brandName)
+    let desc = esc_json_str(cfg.defaultDescription)
+    let email = esc_json_str(cfg.contactEmail)
+    let loc = esc_json_str(locale)
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("{\"@context\":\"https://schema.org\",\"@graph\":[")
+    out.push_str("{\"@type\":\"Organization\",\"@id\":\"$dom/#organization\",\"name\":\"$brand\",\"url\":\"$dom\",\"email\":\"$email\"},")
+    out.push_str("{\"@type\":\"WebSite\",\"@id\":\"$dom/#website\",\"url\":\"$dom\",\"name\":\"$brand\",\"description\":\"$desc\",\"inLanguage\":\"$loc\",\"publisher\":{\"@id\":\"$dom/#organization\"}}")
+    for node in extra_nodes {
+        let trimmed = node.trim()
+        if !trimmed.is_empty() {
+            out.push_str(",")
+            out.push_str(trimmed.replace("<", "\\u003c"))
+        }
+    }
+    out.push_str("]}")
+    out.into_str_lossy()
+}
+
+priv fn render_head(cfg: SiteConfig, meta: PageMeta) -> str {
+    let loc = if meta.locale.is_empty() { cfg.locale.clone() } else { meta.locale.clone() }
+    let lang = if loc.len() >= 2 { loc[0..2].clone() } else { "de" }
+    let full_title = if meta.title == cfg.brandName {
+        meta.title.clone()
+    } else {
+        "${meta.title} | ${cfg.brandName}"
+    }
+    let desc = if meta.description.is_empty() { cfg.defaultDescription.clone() } else { meta.description.clone() }
+    let canonical = join_url(cfg.domain, meta.pathname)
+    let og_img = if !meta.og_image.is_empty() {
+        join_url(cfg.domain, meta.og_image)
+    } else if !cfg.ogImage.is_empty() {
+        join_url(cfg.domain, cfg.ogImage)
+    } else {
+        ""
+    }
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_str("<!doctype html>\n<html lang=\"${esc_attr(lang)}\">\n<head>\n")
+    out.push_str("  <meta charset=\"utf-8\">\n")
+    out.push_str("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+    out.push_str("  <title>${esc(full_title)}</title>\n")
+    out.push_str("  <meta name=\"description\" content=\"${esc_attr(desc)}\">\n")
+    out.push_str("  <link rel=\"canonical\" href=\"${esc_attr(safe_url(canonical))}\">\n")
+    for alt in meta.alternates {
+        let alt_url = join_url(cfg.domain, alt.href)
+        out.push_str("  <link rel=\"alternate\" hreflang=\"${esc_attr(alt.href_lang)}\" href=\"${esc_attr(safe_url(alt_url))}\">\n")
+    }
+    out.push_str("  <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n")
+    out.push_str("  <link rel=\"stylesheet\" href=\"${esc_attr(safe_url(meta.css_href))}\">\n")
+    if meta.noindex {
+        out.push_str("  <meta name=\"robots\" content=\"noindex, follow\">\n")
+    }
+    out.push_str("  <meta property=\"og:type\" content=\"website\">\n")
+    out.push_str("  <meta property=\"og:site_name\" content=\"${esc_attr(cfg.brandName)}\">\n")
+    out.push_str("  <meta property=\"og:locale\" content=\"${esc_attr(build_og_locale(loc))}\">\n")
+    out.push_str("  <meta property=\"og:title\" content=\"${esc_attr(full_title)}\">\n")
+    out.push_str("  <meta property=\"og:description\" content=\"${esc_attr(desc)}\">\n")
+    out.push_str("  <meta property=\"og:url\" content=\"${esc_attr(safe_url(canonical))}\">\n")
+    if !og_img.is_empty() {
+        out.push_str("  <meta property=\"og:image\" content=\"${esc_attr(safe_url(og_img))}\">\n")
+        out.push_str("  <meta name=\"twitter:card\" content=\"summary_large_image\">\n")
+        out.push_str("  <meta name=\"twitter:image\" content=\"${esc_attr(safe_url(og_img))}\">\n")
+    } else {
+        out.push_str("  <meta name=\"twitter:card\" content=\"summary\">\n")
+    }
+    if !meta.noindex {
+        let json_ld = build_graph_json(cfg, loc, meta.schema_nodes)
+        out.push_str("  <script type=\"application/ld+json\">$json_ld</script>\n")
+    }
+    out.push_str("</head>\n")
+    out.into_str_lossy()
+}
+
+priv fn render_header(cfg: SiteConfig) -> str {
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_str("<header class=\"site-header\">\n  <div class=\"site-container site-header-inner\">\n")
+    out.push_str("    <a href=\"/\" class=\"site-brand\">\n")
+    out.push_str("      <span class=\"site-brand-mark\" aria-hidden=\"true\">${esc(cfg.brandMark)}</span>\n")
+    out.push_str("      <span>${esc(cfg.brandName)}</span>\n    </a>\n")
+    out.push_str("    <nav aria-label=\"Hauptnavigation\" class=\"site-nav-desktop\">\n")
+    for item in cfg.navigation {
+        out.push_str("      <a href=\"${esc_attr(safe_url(item.href))}\" class=\"site-nav-link\">${esc(item.label)}</a>\n")
+    }
+    out.push_str("      <a href=\"${esc_attr(safe_url(cfg.ctaHref))}\" class=\"site-btn-primary\">${esc(cfg.ctaLabel)}</a>\n")
+    out.push_str("    </nav>\n")
+    out.push_str("    <details class=\"site-nav-mobile\" data-mobile-nav>\n")
+    out.push_str("      <summary aria-label=\"Menü öffnen\" class=\"site-nav-trigger\">\n")
+    out.push_str("        <svg class=\"icon-open\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"4\" y1=\"7\" x2=\"20\" y2=\"7\"></line><line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"></line><line x1=\"4\" y1=\"17\" x2=\"20\" y2=\"17\"></line></svg>\n")
+    out.push_str("        <svg class=\"icon-close\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"></line><line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"></line></svg>\n")
+    out.push_str("      </summary>\n")
+    out.push_str("      <nav aria-label=\"Mobile Navigation\" class=\"site-nav-drawer\">\n        <ul>\n")
+    for item in cfg.navigation {
+        out.push_str("          <li><a href=\"${esc_attr(safe_url(item.href))}\">${esc(item.label)}</a></li>\n")
+    }
+    out.push_str("          <li class=\"site-nav-drawer-cta\"><a href=\"${esc_attr(safe_url(cfg.ctaHref))}\" class=\"site-btn-primary\">${esc(cfg.ctaLabel)}</a></li>\n")
+    out.push_str("        </ul>\n      </nav>\n    </details>\n  </div>\n</header>\n")
+    out.into_str_lossy()
+}
+
+priv fn render_footer(cfg: SiteConfig) -> str {
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("<footer class=\"site-footer\">\n  <div class=\"site-container site-footer-inner\">\n")
+    out.push_str("    <p>&copy; 2026 ${esc(cfg.brandName)}.</p>\n")
+    out.push_str("    <nav aria-label=\"Rechtliche Hinweise\" class=\"site-footer-nav\">\n")
+    out.push_str("      <a href=\"/impressum\">Impressum</a>\n")
+    out.push_str("      <a href=\"/datenschutz\">Datenschutz</a>\n")
+    out.push_str("    </nav>\n  </div>\n</footer>\n")
+    out.into_str_lossy()
+}
+
+pub fn render_layout(cfg: SiteConfig, meta: PageMeta, body_html: str, extra_script: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(body_html.len() + 2048)
+    out.push_str(render_head(cfg, meta))
+    out.push_str("<body>\n")
+    out.push_str("<a href=\"#main-content\" class=\"sr-only site-skip-link\">Zum Hauptinhalt springen</a>\n")
+    out.push_str(render_header(cfg))
+    out.push_str("<main id=\"main-content\" class=\"site-main\">\n")
+    out.push_str(body_html)
+    out.push_str("\n</main>\n")
+    out.push_str(render_footer(cfg))
+    out.push_str("<script>\n")
+    out.push_str("const mobileNav=document.querySelector('details[data-mobile-nav]');if(mobileNav){mobileNav.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('a')){mobileNav.open=false;}});document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&mobileNav.open){mobileNav.open=false;const s=mobileNav.querySelector('summary');if(s){s.focus();}}});}\n")
+    if !extra_script.is_empty() {
+        out.push_str(extra_script)
+        out.push_str("\n")
+    }
+    out.push_str("</script>\n</body>\n</html>\n")
+    out.into_str_lossy()
+}

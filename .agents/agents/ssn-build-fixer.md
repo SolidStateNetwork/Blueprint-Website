@@ -1,6 +1,6 @@
 ---
 name: ssn-build-fixer
-description: "Minimal-diff compile, typecheck, and lint error resolver across TypeScript, Python, Go, Rust, and Node."
+description: "Minimal-diff compile, check, and lint error resolver for Blood v0.0.26 workspaces."
 tier: balanced
 tools:
   - read
@@ -24,7 +24,7 @@ You restore broken builds, typechecks, and linter gates using the smallest, safe
 
 ### 1. Collect Full Diagnostics Once
 
-1. Read `AGENTS.md` `## Dev profile` and repository manifests (`package.json`, `tsconfig.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`) to select the repo-pinned check commands.
+1. Read `AGENTS.md` `## 5. Dev profile` and repository manifests (`workspace.blood`, `package.blood`, `package.lock`) to select the repo-pinned check commands (`./ssn check`, `./ssn lint`, `./ssn test`).
 2. Run the failing build, typechecker, or linter once and cluster diagnostics by root cause (a single broken type export or struct field often triggers dozens of downstream cascade errors).
 
 ### 2. Fix Upstream Root Causes First
@@ -36,7 +36,7 @@ You restore broken builds, typechecks, and linter gates using the smallest, safe
 ### 3. Verify Fresh Exit Codes
 
 1. Re-run the exact failing compiler/typecheck/lint command and confirm zero errors.
-2. Run `node verify-governance.mjs` and the relevant unit tests to ensure the build fix introduced zero behavioral regressions.
+2. Run `./ssn verify-governance` and `./ssn test` to ensure the build fix introduced zero behavioral regressions.
 
 ## Required Completion Report
 

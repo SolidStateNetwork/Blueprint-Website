@@ -20,11 +20,11 @@ Complete this brief **before** generating any Higgsfield assets or writing page 
 - **Background HEX:** `#fafafa`
 - **Primary Ink HEX:** `#121212`
 - **Primary Accent HEX:** `#0057d9`
-- **Fonts (Self-Hosted):** `Inter` + `JetBrains Mono` _(replace with client `@fontsource/*` or local `.woff2`)_
+- **Fonts (Self-Hosted):** `Inter` + `JetBrains Mono` _(replace local `.woff2` files in `public/fonts/` and `@font-face` rules in `src/styles/tokens.css`)_
 
 ## 4. Sitemap & Pages
 
-- `/` — Landing page (Hero, Proof/Benefits, Interactive Showcase, CTA)
+- `/` — Landing page (Hero, Proof/Benefits, Profile, FAQ, Contact CTA)
 - `/impressum` — Legal notice (§ 5 DDG)
 - `/datenschutz` — Privacy policy (DSGVO)
 - `/404` — Custom error page

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Build, Governance & WCAG 2.1 AA
+    name: Blood Build, Governance & WCAG 2.1 AA
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,35 +24,39 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - name: Cache Blood toolchain and verified packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          node-version: 24
-          cache: npm
+          path: |
+            ~/.blood/toolchains/v0.0.26
+            ~/.cache/blood/v1/pkgs
+          key: ${{ runner.os }}-blood-0.0.26-${{ hashFiles('workspace.blood', 'package.lock') }}
 
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
+      - name: Ensure Clang and Headless Chrome are available
+        run: |
+          if ! command -v clang >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends clang
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends chromium-browser || sudo apt-get install -y --no-install-recommends chromium
+          fi
 
-      - name: Run governance shield
-        run: node verify-governance.mjs
+      - name: Bootstrap Blood v0.0.26 (SHA-256 verified)
+        run: ./ssn bootstrap
 
-      - name: Run unit and governance tests
-        run: node --test tests/*.test.mjs
+      - name: Run Blood check, lint, tests, static build, and governance gates
+        run: ./ssn verify-all
 
-      - name: Run architecture seam audit
-        run: node .agents/skills/ssn-dev/scripts/arch-seam-audit.mjs --strict
+      - name: Run harness init, doctor, and clean smoke check
+        run: |
+          ./ssn init --stack blood
+          ./ssn doctor
+          ./ssn clean
 
-      - name: Run dependency and CI security audit
-        run: node .agents/skills/ssn-security/scripts/audit-deps-ci.mjs --strict
-
-      - name: Run formatting, typecheck, build, governance, lexicon, token & security audit gates
-        run: npm run verify:all
-
-      - name: Install Playwright Chromium
-        run: ./node_modules/.bin/playwright install --with-deps chromium
-
-      - name: Run Playwright 1440px/390px & axe-core WCAG 2.1 AA check
-        run: npm run ui:verify
+      - name: Run Headless Chrome CDP 1440px/390px light+dark WCAG 2.1 AA audit
+        run: ./ssn ui-verify
 
       - name: Upload UI verification artifacts on failure
         if: failure()

@@ -1,0 +1,226 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 SolidStateNetwork
+# Unified POSIX runner for the 100% Blood Blueprint-Website workspace.
+set -eu
+
+BLOOD_VERSION="0.0.26"
+BLOOD_REPO="anomalyco/blood"
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+BIN_DIR="$ROOT/target/bin"
+
+find_blood() {
+  if [ -n "${BLOOD_BIN:-}" ] && [ -x "$BLOOD_BIN" ]; then
+    printf '%s\n' "$BLOOD_BIN"
+    return 0
+  fi
+  if command -v blood >/dev/null 2>&1; then
+    command -v blood
+    return 0
+  fi
+  if [ -x "$HOME/.blood/bin/blood" ]; then
+    printf '%s\n' "$HOME/.blood/bin/blood"
+    return 0
+  fi
+  if [ -x "$HOME/.local/blood/blood" ]; then
+    printf '%s\n' "$HOME/.local/blood/blood"
+    return 0
+  fi
+  return 1
+}
+
+expected_sha256() {
+  case "$1" in
+    linux-x86_64)  printf '%s\n' "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6" ;;
+    linux-arm64)   printf '%s\n' "5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870" ;;
+    macos-arm64)   printf '%s\n' "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028" ;;
+    *) return 1 ;;
+  esac
+}
+
+bootstrap_blood() {
+  platform="$(uname -sm)"
+  case "$platform" in
+    "Linux x86_64")  host="linux-x86_64" ;;
+    "Linux aarch64") host="linux-arm64" ;;
+    "Darwin arm64")  host="macos-arm64" ;;
+    *) echo "ERROR: unsupported platform '$platform' for Blood $BLOOD_VERSION" >&2; exit 1 ;;
+  esac
+  install_dir="$HOME/.blood/toolchains/v$BLOOD_VERSION"
+  bin_link="$HOME/.blood/bin/blood"
+  if [ -x "$install_dir/blood" ]; then
+    mkdir -p "$HOME/.blood/bin"
+    ln -sfn "toolchains/v$BLOOD_VERSION" "$HOME/.blood/default"
+    ln -sfn "../default/blood" "$bin_link"
+    echo "OK: Blood $BLOOD_VERSION already installed at $install_dir/blood"
+    return 0
+  fi
+  expected="$(expected_sha256 "$host")"
+  archive="blood-$BLOOD_VERSION-$host.tar.gz"
+  url="https://github.com/$BLOOD_REPO/releases/download/v$BLOOD_VERSION/$archive"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "$url" -o "$tmp/$archive"
+  printf '%s  %s\n' "$expected" "$archive" > "$tmp/expected.sha256"
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$tmp" && sha256sum -c expected.sha256)
+  else
+    (cd "$tmp" && shasum -a 256 -c expected.sha256)
+  fi
+  mkdir -p "$install_dir" "$HOME/.blood/bin"
+  tar -xzf "$tmp/$archive" -C "$install_dir"
+  ln -sfn "toolchains/v$BLOOD_VERSION" "$HOME/.blood/default"
+  ln -sfn "../default/blood" "$bin_link"
+  if [ -x "$install_dir/blood-dev" ]; then
+    ln -sfn "../default/blood-dev" "$HOME/.blood/bin/blood-dev"
+  fi
+  "$bin_link" --version
+}
+
+need_rebuild() {
+  bin="$1"
+  shift
+  [ ! -x "$bin" ] && return 0
+  if [ "$ROOT/workspace.blood" -nt "$bin" ]; then
+    return 0
+  fi
+  if [ -f "$ROOT/package.lock" ] && [ "$ROOT/package.lock" -nt "$bin" ]; then
+    return 0
+  fi
+  for dir in "$@"; do
+    if [ -d "$ROOT/$dir" ]; then
+      newer="$(find "$ROOT/$dir" -type f \( -name '*.blood' -o -name 'package.blood' \) -newer "$bin" 2>/dev/null | head -n 1 || true)"
+      [ -n "$newer" ] && return 0
+    fi
+  done
+  return 1
+}
+
+build_bin() {
+  blood="$1"
+  entry="$2"
+  out="$3"
+  quiet_stdout="$4"
+  shift 4
+  if need_rebuild "$out" "$@"; then
+    mkdir -p "$BIN_DIR"
+    if [ "$quiet_stdout" = "1" ]; then
+      (cd "$ROOT" && BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$blood" build "$entry" -o "$out" >&2)
+    else
+      (cd "$ROOT" && BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$blood" build "$entry" -o "$out")
+    fi
+  fi
+}
+
+cmd="${1:-help}"
+if [ $# -gt 0 ]; then shift; fi
+
+if [ "$cmd" = "bootstrap" ]; then
+  bootstrap_blood
+  exit 0
+fi
+
+if [ "$cmd" = "help" ] || [ "$cmd" = "--help" ] || [ "$cmd" = "-h" ]; then
+  cat <<'EOF'
+Usage: ./ssn <command> [args...]
+
+Toolchain & Workspace:
+  bootstrap             Download & SHA-256 verify Blood 0.0.26 into ~/.blood
+  check                 Run blood check --all-errors
+  lint                  Run blood lint
+  test [args...]        Run blood test --all-reaching
+
+Website & Verification:
+  build                 Compile & build static dist/ via site.main
+  preview [port]        Serve dist/ on 127.0.0.1:<port> (default: 4321)
+  ui-verify [routes...] Headless Chrome CDP 1440px/390px light+dark WCAG 2.1 AA
+  visual-audit [args]   Multi-viewport visual, airgap, token & SEO CDP auditor
+  kickoff [args...]     Initialize brand metadata, robots.txt, favicon & memory
+  check-launch          Verify zero placeholders and Sie/Du consistency
+
+Governance & Multi-Harness:
+  init [args...]        Project subagents, Blood stack pack & hooks to harnesses
+  doctor                Check Blood, Clang, SQLite, Git, gh, browser & configs
+  repair [args...]      Restore drifted managed harness projections
+  clean [args...]       Remove generated harness projections
+  verify-governance     Run full governance, sovereignty & hygiene shield
+  verify-lexicon        Check required files, manifest credits & LF budgets
+  verify-tokens         Block raw colors and default palette utilities in src/
+  validate-ux [args...] Validate 12-section UX.md specification
+  arch-seam-audit [arg] Audit package/module cycles and capability boundaries
+  audit-deps-ci [args]  Audit package.blood, package.lock & GitHub Actions SHAs
+  repo-map [args...]    Print deterministic repository topology
+  diff-review [args...] Inspect git diff blast radius & risk signals
+  worktree-board [args] Audit git worktrees
+  eval-routing          Evaluate skill routing
+  spring-tokens [args]  Generate damped harmonic spring tokens (CSS + Blood)
+  diagram-svg [args...] Generate deterministic zero-CDN SVG diagrams
+  verify-all            Run check, lint, test, build and all static gates
+
+MCP & Hooks:
+  mcp-memory [args...]  Run stdio ssn-memory MCP server (bsqlite)
+  hook pre-tool [args]  Evaluate PreToolUse guardrail JSON on stdin
+  hook lifecycle [args] Handle SessionStart / Stop lifecycle hooks
+EOF
+  exit 0
+fi
+
+BLOOD="$(find_blood || true)"
+if [ -z "$BLOOD" ]; then
+  echo "ERROR: blood $BLOOD_VERSION not found. Run './ssn bootstrap' first." >&2
+  exit 1
+fi
+
+case "$cmd" in
+  check)
+    exec env BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$BLOOD" check --all-errors "$@"
+    ;;
+  lint)
+    exec env BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$BLOOD" lint "$@"
+    ;;
+  test)
+    exec env BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$BLOOD" test --all-reaching "$@"
+    ;;
+  build)
+    build_bin "$BLOOD" "site.main" "$BIN_DIR/ssn-site" "0" "src"
+    exec "$BIN_DIR/ssn-site" "$@"
+    ;;
+  preview)
+    build_bin "$BLOOD" "ssn_audit.main" "$BIN_DIR/ssn-audit" "0" "tools/ssn_core" "tools/ssn_audit"
+    exec "$BIN_DIR/ssn-audit" preview "${1:-dist}" "${2:-4321}"
+    ;;
+  ui-verify|visual-audit)
+    build_bin "$BLOOD" "ssn_audit.main" "$BIN_DIR/ssn-audit" "0" "tools/ssn_core" "tools/ssn_audit"
+    exec "$BIN_DIR/ssn-audit" "$cmd" "$@"
+    ;;
+  mcp-memory)
+    build_bin "$BLOOD" "ssn_mcp.main" "$BIN_DIR/ssn-mcp" "1" "tools/ssn_core" "tools/ssn_mcp"
+    exec "$BIN_DIR/ssn-mcp" "$@"
+    ;;
+  hook)
+    build_bin "$BLOOD" "ssn_cli.main" "$BIN_DIR/ssn-cli" "1" "tools/ssn_core" "tools/ssn_cli"
+    exec "$BIN_DIR/ssn-cli" hook "$@"
+    ;;
+  verify-all)
+    env BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$BLOOD" check --all-errors
+    env BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$BLOOD" lint
+    env BLOOD_TOOLCHAIN="$BLOOD_VERSION" "$BLOOD" test --all-reaching
+    build_bin "$BLOOD" "site.main" "$BIN_DIR/ssn-site" "0" "src"
+    "$BIN_DIR/ssn-site"
+    build_bin "$BLOOD" "ssn_cli.main" "$BIN_DIR/ssn-cli" "0" "tools/ssn_core" "tools/ssn_cli"
+    "$BIN_DIR/ssn-cli" verify-governance
+    "$BIN_DIR/ssn-cli" verify-lexicon
+    "$BIN_DIR/ssn-cli" verify-tokens
+    "$BIN_DIR/ssn-cli" arch-seam-audit --strict
+    "$BIN_DIR/ssn-cli" audit-deps-ci --strict
+    "$BIN_DIR/ssn-cli" validate-ux UX.md --strict
+    ;;
+  init|doctor|repair|clean|kickoff|check-launch|verify-governance|verify-lexicon|verify-tokens|validate-ux|arch-seam-audit|audit-deps-ci|repo-map|diff-review|worktree-board|eval-routing|spring-tokens|diagram-svg)
+    build_bin "$BLOOD" "ssn_cli.main" "$BIN_DIR/ssn-cli" "0" "tools/ssn_core" "tools/ssn_cli"
+    exec "$BIN_DIR/ssn-cli" "$cmd" "$@"
+    ;;
+  *)
+    echo "ERROR: unknown command '$cmd'. Run './ssn --help' for usage." >&2
+    exit 1
+    ;;
+esac

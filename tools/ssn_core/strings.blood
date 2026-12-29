@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+pub fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+pub fn is_ascii_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+pub fn is_ascii_alnum(b: u8) -> bool {
+    is_ascii_alpha(b) || is_ascii_digit(b)
+}
+
+pub fn is_hex_digit(b: u8) -> bool {
+    is_ascii_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+pub fn is_all_hex(s: str) -> bool {
+    if s.is_empty() { return false }
+    let b: [u8] = s
+    for i in 0..b.len() {
+        if !is_hex_digit(b[i]) { return false }
+    }
+    true
+}
+
+pub fn slice_eq_at(hay: [u8], pos: u64, needle: str) -> bool {
+    let nb: [u8] = needle
+    if pos + nb.len() > hay.len() { return false }
+    for i in 0..nb.len() {
+        if hay[pos + i] != nb[i] { return false }
+    }
+    true
+}
+
+pub fn to_posix(p: str) -> str {
+    p.replace("\\", "/")
+}
+
+pub fn count_lines(text: str) -> u64 {
+    if text.is_empty() { return 0u64 }
+    let b: [u8] = text
+    let lines: u64 = 1u64
+    for i in 0..b.len() {
+        if b[i] == '\n' {
+            lines += 1u64
+        }
+    }
+    if b[b.len() - 1] == '\n' && lines > 0u64 { lines - 1u64 } else { lines }
+}
+
+pub fn has_crlf(raw: [u8]) -> bool {
+    for i in 0..raw.len() {
+        if raw[i] == '\r' { return true }
+    }
+    false
+}
+
+pub fn ext_lower(rel: str) -> str {
+    let p = to_posix(rel)
+    let b: [u8] = p
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        let ch = b[i]
+        if ch == '/' { return "" }
+        if ch == '.' {
+            return std.text.ascii_lower_str(p[i..b.len()].clone())
+        }
+    }
+    ""
+}
+
+pub fn base_name(rel: str) -> str {
+    let p = to_posix(rel)
+    let b: [u8] = p
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        if b[i] == '/' {
+            return p[(i + 1)..b.len()].clone()
+        }
+    }
+    p
+}
+
+pub fn dir_name(rel: str) -> str {
+    let p = to_posix(rel)
+    let b: [u8] = p
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        if b[i] == '/' {
+            if i == 0 { return "/" }
+            return p[0..i].clone()
+        }
+    }
+    "."
+}
+
+pub fn strip_quotes(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 {
+        let first = t.byte(0)
+        let last = t.byte(t.len() - 1)
+        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+            return t[1..(t.len() - 1)].clone()
+        }
+    }
+    t
+}
+
+pub fn is_quoted(s: str) -> bool {
+    let t = s.trim()
+    if t.len() < 2 { return false }
+    let first = t.byte(0)
+    let last = t.byte(t.len() - 1)
+    (first == '"' && last == '"') || (first == '\'' && last == '\'')
+}
+
+pub fn json_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4)
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let ch = b[i]
+        if ch == '"' { out.push_str("\\\"") }
+        else if ch == '\\' { out.push_str("\\\\") }
+        else if ch == '\n' { out.push_str("\\n") }
+        else if ch == '\r' { out.push_str("\\r") }
+        else if ch == '\t' { out.push_str("\\t") }
+        else { out.push_byte(ch) }
+    }
+    out.into_str_lossy()
+}
+
+pub fn has_prefix_any(s: str, prefixes: Vec<str>) -> bool {
+    for p in prefixes {
+        if s.starts_with(p) { return true }
+    }
+    false
+}
+
+pub fn has_suffix_any(s: str, suffixes: Vec<str>) -> bool {
+    for p in suffixes {
+        if s.ends_with(p) { return true }
+    }
+    false
+}
+
+pub fn hex_u32(v: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let db: [u8] = digits
+    let out = std.bytes.Bytes.with_capacity(8)
+    let started = false
+    let shift: u32 = 28
+    for _ in 0..8u64 {
+        let nib = ((v >> shift) & 0xFu32).to_u64()
+        if nib != 0u64 || started || shift == 0u32 {
+            out.push_byte(db[nib])
+            started = true
+        }
+        if shift >= 4u32 { shift -= 4u32 }
+    }
+    out.into_str_lossy()
+}
+
+pub fn sha256_hex(text: str) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(std.bytes.of_str(text))
+    let digest = h.finish()
+    std.enc.hex_32(digest)
+}
+
+pub fn list_files_recursive(
+    root: str,
+    rel_dir: str,
+    skip_dirs: Vec<str>,
+    mut out: Vec<str>,
+) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = if rel_dir.is_empty() { root.clone() } else { std.path.join(root, rel_dir) }
+    if !(std.sys.Fs.exists(full)?) { return () }
+    let entries = std.sys.Fs.list(full)?
+    for entry in entries {
+        let name = entry.name.clone()
+        let rel = if rel_dir.is_empty() { name.clone() } else { "$rel_dir/$name" }
+        if entry.kind is .Dir {
+            if !skip_dirs.contains(name) {
+                list_files_recursive(root, rel, skip_dirs, mut out)?
+            }
+        } else if entry.kind is .File {
+            out.push(rel)
+        }
+    }
+}
+
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+pub fn exists_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn is_symlink_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let meta = std.sys.Fs.lstat(path)?
+        meta.kind is .Symlink
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}

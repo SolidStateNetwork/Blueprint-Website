@@ -10,7 +10,7 @@ Load this skill whenever writing or editing German user-facing website copy, nav
 
 ## 1. Strict Salutation Register (`Sie` vs. `Du`)
 
-- Check `docs/BRIEF.md` and `src/config/site.ts` (`addressRegister: "Sie" | "Du"`).
+- Check `docs/BRIEF.md` and `src/data/site.json` (`address_register: "Sie" | "Du"`).
 - Never mix formal `Sie`/`Ihr` and informal `Du`/`Dein` on the same site across headlines, body copy, CTAs, or form validation messages.
 - Exception: Statutory legal pages (`/impressum`, `/datenschutz`) always use formal `Sie`.
 
@@ -30,4 +30,4 @@ Load this skill whenever writing or editing German user-facing website copy, nav
 
 - Use real German umlauts and sharp s (`ä`, `ö`, `ü`, `ß`) in all end-user copy (reserve `ae`/`oe`/`ue` strictly for URL slugs and anchor IDs like `#ueber-uns`).
 - Format dates (`17.12.2026`), thousands separators (`1.250`), and currency (`1.250 €` or `1.250 EUR`) according to `de-DE` conventions.
-- Keep `/impressum` (§ 5 DDG) and `/datenschutz` (DSGVO) factual, free of marketing copy, and wired to `SITE_CONFIG.legal` so `npm run check:launch` can verify placeholder replacement before go-live.
+- Keep `/impressum` (§ 5 DDG) and `/datenschutz` (DSGVO) factual, free of marketing copy, and wired to `src/data/site.json` (`legal`) so `./ssn check-launch` can verify placeholder replacement before go-live.

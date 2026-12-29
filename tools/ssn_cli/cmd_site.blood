@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_cli
+
+priv fn slugify(input: str) -> str {
+    let low = std.text.ascii_lower_str(input)
+        .replace("ä", "ae")
+        .replace("ö", "oe")
+        .replace("ü", "ue")
+        .replace("ß", "ss")
+    let out = std.bytes.Bytes.new()
+    let b: [u8] = low
+    let last_dash = true
+    for i in 0..b.len() {
+        let c = b[i]
+        if ssn_core.is_ascii_alnum(c) {
+            out.push_byte(c)
+            last_dash = false
+        } else if !last_dash {
+            out.push_byte('-')
+            last_dash = true
+        }
+    }
+    let s = out.into_str_lossy()
+    let end = s.len()
+    while end > 0u64 && s.byte(end - 1u64) == '-' { end -= 1u64 }
+    let res = if end == s.len() { s } else { s[0..end].clone() }
+    if res.is_empty() { "client-website" } else { res }
+}
+
+priv fn make_mark(input: str) -> str {
+    let parts = input.trim().split(" ")
+    let letters = std.bytes.Bytes.new()
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() && letters.len() < 2u64 {
+            letters.push_byte(t.byte(0))
+        }
+    }
+    let m = letters.into_str_lossy()
+    if m.is_empty() { "CW" } else { m }
+}
+
+priv fn host_from_domain(domain: str) -> str {
+    let d = domain.trim()
+    let no_scheme = if d.starts_with("https://") { d[8..d.len()].clone() }
+        else if d.starts_with("http://") { d[7..d.len()].clone() }
+        else { d }
+    let host = match try no_scheme.find("/") {
+        .Ok(p) => no_scheme[0..p].clone(),
+        .Err(_) => no_scheme,
+    }
+    if host.starts_with("www.") { host[4..host.len()].clone() } else { host }
+}
+
+pub fn cmd_kickoff(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    let name = flag_value(args.clone(), "--name")
+    let raw_domain = flag_value(args.clone(), "--domain")
+    let register_raw = flag_value(args.clone(), "--register")
+    let register = if register_raw.is_empty() { "Sie" } else { register_raw }
+    let dry_run = args.contains("--dry-run")
+    if name.trim().is_empty() || raw_domain.trim().is_empty() {
+        std.sys.Stdio.eprintln("Usage: ./ssn kickoff --name \"Company\" --domain \"https://company.de\" [--register Sie|Du] [--email ...] [--slug ...] [--mark ...] [--dry-run]")
+        return 1u8
+    }
+    if register != "Sie" && register != "Du" {
+        std.sys.Stdio.eprintln("ERROR: --register must be 'Sie' or 'Du'.")
+        return 1u8
+    }
+    let d_trim = raw_domain.trim()
+    let with_scheme = if d_trim.starts_with("http://") || d_trim.starts_with("https://") { d_trim } else { "https://$d_trim" }
+    let d_end = with_scheme.len()
+    while d_end > 0u64 && with_scheme.byte(d_end - 1u64) == '/' { d_end -= 1u64 }
+    let domain = if d_end == with_scheme.len() { with_scheme } else { with_scheme[0..d_end].clone() }
+    let host = host_from_domain(domain)
+    let email_arg = flag_value(args.clone(), "--email")
+    let email = if email_arg.is_empty() { "kontakt@$host" } else { email_arg }
+    let slug_arg = flag_value(args.clone(), "--slug")
+    let slug = if slug_arg.is_empty() { slugify(name) } else { slug_arg }
+    let mark_arg = flag_value(args, "--mark")
+    let mark = if mark_arg.is_empty() { make_mark(name) } else { mark_arg }
+    let tagline = if register == "Du" {
+        "Klare Lösungen für deine Kundinnen und Kunden."
+    } else {
+        "Klare Lösungen für Ihre Kundinnen und Kunden."
+    }
+    if !dry_run {
+        let gc = std.sys.command("git")
+        gc.args = ["config", "core.hooksPath", ".githooks"]
+        let _: Option<std.sys.Output> = try std.sys.Process.run(gc)
+        let site_json = "{\n  \"brandName\": \"${ssn_core.json_escape(name)}\",\n  \"brandMark\": \"${ssn_core.json_escape(mark)}\",\n  \"tagline\": \"${ssn_core.json_escape(tagline)}\",\n  \"defaultDescription\": \"Offizielle Website von ${ssn_core.json_escape(name)} – schnell, barrierefrei und DSGVO-konform.\",\n  \"locale\": \"de-DE\",\n  \"addressRegister\": \"$register\",\n  \"domain\": \"${ssn_core.json_escape(domain)}\",\n  \"ogImage\": \"\",\n  \"contactEmail\": \"${ssn_core.json_escape(email)}\",\n  \"formEndpoint\": \"\",\n  \"ctaLabel\": \"Kontakt aufnehmen\",\n  \"ctaHref\": \"/#kontakt\",\n  \"navigation\": [\n    { \"label\": \"Leistungen\", \"href\": \"/#leistungen\" },\n    { \"label\": \"Über uns\", \"href\": \"/#ueber-uns\" },\n    { \"label\": \"Kontakt\", \"href\": \"/#kontakt\" }\n  ],\n  \"legal\": {\n    \"companyName\": \"${ssn_core.json_escape(name)}\",\n    \"street\": \"[Straße und Hausnummer]\",\n    \"postalCodeAndCity\": \"[PLZ Ort]\",\n    \"country\": \"Deutschland\",\n    \"representative\": \"[Vertretungsberechtigte Person]\",\n    \"phone\": \"[Telefonnummer]\",\n    \"vatId\": \"[USt-IdNr. optional]\"\n  }\n}\n"
+        let _ = try std.sys.write_text("src/data/site.json", site_json)
+        let _ = try std.sys.write_text("public/robots.txt", "User-agent: *\nAllow: /\nSitemap: $domain/sitemap.xml\n")
+        let _ = try std.sys.write_text("public/favicon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\">\n  <rect width=\"32\" height=\"32\" rx=\"8\" fill=\"#121212\" />\n  <text x=\"16\" y=\"21\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#ffffff\">$mark</text>\n</svg>\n")
+        let manifest_json = "{\n  \"project\": \"${ssn_core.json_escape(slug)}\",\n  \"provider\": \"higgsfield\",\n  \"totalCreditsSpent\": 0,\n  \"assets\": []\n}\n"
+        let _ = try std.sys.write_text("assets/manifest.json", manifest_json)
+        let ans_a = if register == "Du" { "[Antwort vor Go-Live anpassen] Beschreibe hier die ersten Schritte für deine Anfrage." } else { "[Antwort vor Go-Live anpassen] Beschreiben Sie hier die ersten Schritte für Ihre Anfrage." }
+        let faq_json = "[\n  {\"id\":\"ablauf\",\"question\":\"Wie läuft die Zusammenarbeit typischerweise ab?\",\"answer\":\"${ssn_core.json_escape(ans_a)}\",\"order\":1,\"locale\":\"de-DE\"}\n]\n"
+        let _ = try std.sys.write_text("src/data/faq.json", faq_json)
+        let _ = try std.sys.write_text("memory/PROJECT_STATE.md", "# Project State (`memory/PROJECT_STATE.md`)\n\n- **Project Slug:** `$slug`\n- **Display Name:** $name\n- **Production Domain:** `$domain` (`addressRegister: \"$register\"`)\n- **Stack:** 100% Blood v0.0.26 (`pkg/html`, `std.json`, `--site-*` CSS, self-hosted `.woff2` fonts)\n- **Last Verified:** `[BB-001]`\n")
+        let _ = try std.sys.write_text("memory/BLACKBOX.md", "# Engineering Blackbox (`memory/BLACKBOX.md`)\n\n---\n\n## [BB-001] Project Kickoff ($name)\n\n- **Scope:** Initialized client project `$slug` (`$domain`, register `$register`) via `./ssn kickoff`.\n")
+        let _ = try std.sys.write_text("memory/MILESTONES.md", "# Milestones (`memory/MILESTONES.md`)\n\n- [x] Initialize metadata via `./ssn kickoff`\n- [ ] Complete `docs/BRIEF.md`, `DESIGN.md`, and `src/styles/tokens.css`\n- [ ] Pass `./ssn verify-all` and `./ssn ui-verify`\n")
+    }
+    let tag = if dry_run { "[DRY-RUN] Would initialize" } else { "OK: Initialized" }
+    std.sys.Stdio.eprintln("$tag '$name' (slug: $slug, mark: $mark, domain: $domain, register: $register, email: $email).")
+    0u8
+}
+
+priv fn has_placeholder(text: str) -> Option<str> {
+    let patterns: Vec<str> = [
+        "example.com",
+        "[Firmenname",
+        "[Straße",
+        "[PLZ",
+        "[Vertretungsberechtigte",
+        "[Telefonnummer",
+        "[USt-IdNr",
+        "[Antwort",
+        "[Platzhalter",
+        "Ersetzen Sie diesen Einleitungstext",
+        "Bitte alle Platzhalter vor dem Go-Live",
+        "Vor dem Go-Live juristisch prüfen",
+        "Platzhalterbereich für Unternehmensprofil",
+        "blueprint-template-default-favicon",
+    ]
+    for p in patterns {
+        if text.contains(p) { return .Some(p.clone()) }
+    }
+    .None
+}
+
+pub fn cmd_check_launch() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let findings = Vec.new<str>()
+    let targets: Vec<str> = ["public/favicon.svg", "public/robots.txt"]
+    let _ = try ssn_core.list_files_recursive(".", "src", [".git", "target"], mut targets)
+    for rel in targets {
+        let ext = ssn_core.ext_lower(rel)
+        if ext != ".blood" && ext != ".json" && ext != ".svg" && ext != ".txt" && ext != ".md" { continue }
+        let .Some(txt) = ssn_core.read_text_opt(rel) else { continue }
+        let lines = txt.lines()
+        for idx in 0..lines.len() {
+            if has_placeholder(lines[idx]) is .Some(pat) {
+                findings.push("$rel:${idx + 1} - unreplaced placeholder '$pat'")
+            }
+        }
+    }
+    if !findings.is_empty() {
+        std.sys.Stdio.eprintln("LAUNCH READINESS FAILED:")
+        for f in findings { std.sys.Stdio.eprintln("  - $f") }
+        return 1u8
+    }
+    std.sys.Stdio.eprintln("OK: Zero template placeholders or example.com references found. Ready for launch.")
+    0u8
+}

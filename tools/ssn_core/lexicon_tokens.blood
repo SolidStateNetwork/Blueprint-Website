@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_core
+
+@derive(std.Json, Eq, Show)
+pub struct AssetEntry {
+    pub id: str
+    pub slot: str
+    pub model: str
+    pub prompt: str
+    pub references: Vec<str>
+    pub format: str
+    pub resolution: str
+    pub outputPath: str
+    pub credits: f64
+    pub createdAt: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct AssetManifest {
+    pub project: str
+    pub provider: str
+    pub totalCreditsSpent: f64
+    pub assets: Vec<AssetEntry>
+}
+
+pub fn verify_manifest(root: str, mut errors: Vec<str>) needs { std.sys.Fs } {
+    let manifest_path = std.path.join(root, "assets/manifest.json")
+    let .Some(raw) = read_text_opt(manifest_path) else {
+        errors.push("Missing assets/manifest.json")
+        return ()
+    }
+    let chk = check_json_no_duplicates(raw, "assets/manifest.json")
+    if !chk.ok {
+        errors.push(chk.error)
+        return ()
+    }
+    let manifest = try {
+        std.json.decode<AssetManifest>(raw)?
+    } catch {
+        std.json.Bad { .. } => {
+            errors.push("Invalid schema in assets/manifest.json")
+            return ()
+        }
+    }
+    if manifest.project.trim().is_empty() {
+        errors.push("assets/manifest.json must declare non-empty 'project'.")
+    }
+    if manifest.provider.trim().is_empty() {
+        errors.push("assets/manifest.json must declare non-empty 'provider'.")
+    }
+    if manifest.totalCreditsSpent < 0.0 {
+        errors.push("assets/manifest.json 'totalCreditsSpent' must be >= 0.")
+    }
+    let seen = Set.new<str>()
+    let sum = 0.0
+    for item in manifest.assets {
+        if item.id.trim().is_empty() || item.slot.trim().is_empty() || item.outputPath.trim().is_empty() {
+            errors.push("assets/manifest.json entry missing required string field.")
+        }
+        if !seen.insert(item.id.clone()) {
+            errors.push("assets/manifest.json duplicate asset id '${item.id}'.")
+        }
+        if item.credits < 0.0 {
+            errors.push("assets/manifest.json asset '${item.id}' credits must be >= 0.")
+        } else {
+            sum += item.credits
+        }
+        let out_p = to_posix(item.outputPath)
+        if out_p.contains("..") || (!out_p.starts_with("src/assets/") && !out_p.starts_with("public/")) {
+            errors.push("assets/manifest.json outputPath must stay under src/assets/ or public/: $out_p")
+        } else if !exists_quiet(std.path.join(root, out_p)) {
+            errors.push("assets/manifest.json outputPath does not exist: $out_p")
+        }
+    }
+    let diff = if manifest.totalCreditsSpent > sum {
+        manifest.totalCreditsSpent - sum
+    } else {
+        sum - manifest.totalCreditsSpent
+    }
+    if diff > 0.0001 {
+        errors.push("assets/manifest.json totalCreditsSpent (${manifest.totalCreditsSpent}) != summed credits ($sum).")
+    }
+}
+
+priv fn has_raw_hex_color(line: str) -> Option<str> {
+    let b: [u8] = line
+    let n = b.len()
+    let i: u64 = 0
+    while i < n {
+        if b[i] == '#' {
+            let prev_ok = i == 0 || (!is_ascii_alnum(b[i - 1]) && b[i - 1] != '_' && b[i - 1] != '-' && b[i - 1] != '$')
+            if prev_ok {
+                let j = i + 1
+                while j < n && is_hex_digit(b[j]) { j += 1 }
+                let hlen = j - (i + 1)
+                let next_ok = j >= n || (!is_ascii_alnum(b[j]) && b[j] != '_' && b[j] != '-')
+                if next_ok && (hlen == 3u64 || hlen == 4u64 || hlen == 6u64 || hlen == 8u64) {
+                    return .Some(line[i..j].clone())
+                }
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_raw_color_fn(line: str) -> Option<str> {
+    let low = std.text.ascii_lower_str(line)
+    let fns: Vec<str> = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "hwb("]
+    for fn_tok in fns {
+        if low.contains(fn_tok) {
+            return .Some(fn_tok.clone())
+        }
+    }
+    .None
+}
+
+priv fn has_tailwind_palette(line: str) -> Option<str> {
+    let palettes: Vec<str> = [
+        "bg-slate-", "bg-gray-", "bg-zinc-", "bg-red-", "bg-blue-", "bg-green-",
+        "text-slate-", "text-gray-", "text-zinc-", "text-red-", "text-blue-", "text-green-",
+        "border-slate-", "border-gray-", "border-zinc-", "bg-white", "bg-black", "text-white", "text-black",
+    ]
+    for tok in palettes {
+        if line.contains(tok) {
+            return .Some(tok.clone())
+        }
+    }
+    .None
+}
+
+pub fn verify_tokens(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let files = Vec.new<str>()
+    let _ = try list_files_recursive(root, "src", [".git", "target", "dist"], mut files)
+    for rel in files {
+        if rel == "src/styles/tokens.css" { continue }
+        let ext = ext_lower(rel)
+        if ext != ".css" && ext != ".blood" && ext != ".js" { continue }
+        let .Some(raw) = read_text_opt(std.path.join(root, rel)) else { continue }
+        let lines = raw.lines()
+        let in_block_comment = false
+        for idx in 0..lines.len() {
+            let line = lines[idx].clone()
+            let t = line.trim()
+            if ext == ".css" {
+                if in_block_comment {
+                    if t.contains("*/") { in_block_comment = false }
+                    continue
+                }
+                if t.starts_with("/*") {
+                    if !t.contains("*/") { in_block_comment = true }
+                    continue
+                }
+            }
+            if t.starts_with("//") { continue }
+            if has_tailwind_palette(line) is .Some(tok) {
+                errors.push("$rel:${idx + 1} - Forbidden default palette utility '$tok' (use --site-* tokens).")
+            }
+            if has_raw_hex_color(line) is .Some(hex) {
+                errors.push("$rel:${idx + 1} - Raw hex color literal '$hex' outside src/styles/tokens.css.")
+            }
+            if has_raw_color_fn(line) is .Some(cf) {
+                errors.push("$rel:${idx + 1} - Raw CSS color function '$cf...)' outside src/styles/tokens.css.")
+            }
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}
+
+pub fn verify_lexicon(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let required: Vec<str> = [
+        "AGENTS.md", "GEMINI.md", "CLAUDE.md", "DESIGN.md", "UX.md", "README.md",
+        "workspace.blood", "package.lock", "ssn", "Dockerfile", "docker/nginx.conf",
+        ".dockerignore", ".editorconfig", ".gitattributes", ".gitignore",
+        "assets/manifest.json", ".agents/environment.json", ".agents/hooks.json",
+        ".agents/stacks/blood.md", ".githooks/pre-commit",
+        ".github/copilot-instructions.md", ".github/pull_request_template.md",
+        "docs/BRIEF.md", "docs/HANDOVER.md", "docs/ENVIRONMENTS.md",
+        "docs/REPORT_TEMPLATE.md", "docs/DECISIONS.md",
+        "memory/PROJECT_STATE.md", "memory/BLACKBOX.md", "memory/MILESTONES.md",
+        "public/_headers", "public/robots.txt", "public/favicon.svg",
+        "src/package.blood", "src/main.blood", "src/data/site.json", "src/data/faq.json",
+        "src/styles/tokens.css", "src/styles/site.css",
+        "tools/ssn_core/package.blood", "tools/ssn_cli/package.blood",
+        "tools/ssn_mcp/package.blood", "tools/ssn_audit/package.blood",
+    ]
+    for rel in required {
+        if !exists_quiet(std.path.join(root, rel)) {
+            errors.push("Missing required governance/template file: $rel")
+        }
+    }
+    verify_manifest(root, mut errors)
+    if read_text_opt(std.path.join(root, "memory/BLACKBOX.md")) is .Some(bb) {
+        let bb_lines = count_lines(bb)
+        if bb_lines > 650u64 {
+            errors.push("memory/BLACKBOX.md exceeds 650 lines ($bb_lines).")
+        }
+        if !bb.contains("## [BB-") {
+            errors.push("memory/BLACKBOX.md must contain at least one [BB-XXX] entry.")
+        }
+    }
+    let skip: Vec<str> = [".git", "target", "dist", "shots", "test-results", ".claude", ".codex", ".opencode", ".cursor", ".ai"]
+    let files = Vec.new<str>()
+    let _ = try list_files_recursive(root, "", skip, mut files)
+    let font_a = "${"https://fonts.google"}${"apis.com"}"
+    let font_b = "${"https://fonts.gst"}${"atic.com"}"
+    for rel in files {
+        let ext = ext_lower(rel)
+        let is_text = ext == ".blood" || ext == ".md" || ext == ".css" || ext == ".json"
+            || ext == ".yml" || ext == ".yaml" || ext == ".conf" || ext == ".txt" || ext == ".svg"
+            || rel == "ssn" || rel == "Dockerfile" || rel == ".githooks/pre-commit" || rel == "public/_headers"
+        if !is_text { continue }
+        let .Some(txt) = read_text_opt(std.path.join(root, rel)) else { continue }
+        if has_crlf(std.bytes.of_str(txt)) {
+            errors.push("CRLF line endings found in $rel; LF is required.")
+        }
+        if (rel.starts_with("src/") || rel.starts_with("public/")) && (txt.contains(font_a) || txt.contains(font_b)) {
+            errors.push("External Google Fonts CDN reference forbidden (DSGVO): $rel")
+        }
+        if ext == ".blood" {
+            let count = count_lines(txt)
+            if count > 300u64 {
+                errors.push("Blood module exceeds 300-line budget ($count): $rel")
+            }
+        }
+        if rel != "tools/ssn_core/shield_text.blood" && rel != "tools/ssn_core/shield_config.blood" && rel != ".githooks/pre-commit" {
+            for hit in scan_secrets(txt) { errors.push("$rel: $hit") }
+            for hit in scan_personal_paths(txt) { errors.push("$rel: $hit") }
+        }
+    }
+    AuditResult { ok: errors.is_empty(), errors, warnings }
+}

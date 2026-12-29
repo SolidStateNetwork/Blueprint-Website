@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+Package {
+    name: "ssn_audit"
+    src: "."
+    entry: "ssn_audit.main"
+    deps: [
+        Dep { name: "ssn_core", caps: [.Fs, .Env, .Clock] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    caps: [.Fs, .Stdio, .Env, .Process, .Net, .Clock, .Random, .Scheduler]
+    test_caps: [.Fs, .Clock]
+}

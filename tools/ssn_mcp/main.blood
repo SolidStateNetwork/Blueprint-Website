@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace ssn_mcp
+
+priv fn make_tool(name: str, desc: str, schema_json: str) -> mcp.Tool fails { mcp.Error } {
+    let schema = mcp.Schema.parse(schema_json)?
+    mcp.Tool.new(name.clone(), desc.clone(), move schema)
+}
+
+priv fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
+    let t_save = make_tool(
+        "memory_save",
+        "Save a sanitized create-only project, team, or session memory record.",
+        r#"{"type":"object","additionalProperties":false,"required":["title","body"],"properties":{"title":{"type":"string"},"body":{"type":"string"},"kind":{"type":"string"},"scope":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}}}"#,
+    )?
+    let t_search = make_tool(
+        "memory_search",
+        "Search active memories using deterministic BM25-style ranking.",
+        r#"{"type":"object","additionalProperties":false,"properties":{"query":{"type":"string"},"kind":{"type":"string"},"scope":{"type":"string"},"limit":{"type":"integer"}}}"#,
+    )?
+    let t_read = make_tool(
+        "memory_read",
+        "Read a single memory record by its mem_* identifier.",
+        r#"{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string"}}}"#,
+    )?
+    let t_instinct = make_tool(
+        "instinct_upsert",
+        "Confirm or contradict an atomic learned pattern with deterministic confidence scoring.",
+        r#"{"type":"object","additionalProperties":false,"required":["id","trigger","action"],"properties":{"id":{"type":"string"},"trigger":{"type":"string"},"action":{"type":"string"},"domain":{"type":"string"},"outcome":{"type":"string"}}}"#,
+    )?
+    let t_doctor = make_tool(
+        "memory_doctor",
+        "Check bsqlite storage health and record counts.",
+        r#"{"type":"object","additionalProperties":false,"properties":{}}"#,
+    )?
+    mcp.Catalog.new(tools: [move t_save, move t_search, move t_read, move t_instinct, move t_doctor])?
+}
+
+priv fn handle_tool_call(call: mcp.Tool.Call) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let name = call.name.clone()
+    if name == "memory_save" {
+        let decoded: Option<SaveArgs> = try call.decode<SaveArgs>()
+        let .Some(args) = decoded else { return mcp.Tool.Result.error("Invalid arguments for memory_save") }
+        match save_memory(args) {
+            .Ok(rec) => mcp.Tool.Result.text(std.json.encode(rec)),
+            .Err(msg) => mcp.Tool.Result.error(msg),
+        }
+    } else if name == "memory_search" {
+        let decoded: Option<SearchArgs> = try call.decode<SearchArgs>()
+        let .Some(args) = decoded else { return mcp.Tool.Result.error("Invalid arguments for memory_search") }
+        match search_memories(args) {
+            .Ok(rows) => mcp.Tool.Result.text(std.json.encode(rows)),
+            .Err(msg) => mcp.Tool.Result.error(msg),
+        }
+    } else if name == "memory_read" {
+        let decoded: Option<ReadArgs> = try call.decode<ReadArgs>()
+        let .Some(args) = decoded else { return mcp.Tool.Result.error("Invalid arguments for memory_read") }
+        match read_memory(args.id) {
+            .Ok(.Some(rec)) => mcp.Tool.Result.text(std.json.encode(rec)),
+            .Ok(.None) => mcp.Tool.Result.error("Memory record not found"),
+            .Err(msg) => mcp.Tool.Result.error(msg),
+        }
+    } else if name == "instinct_upsert" {
+        let decoded: Option<InstinctArgs> = try call.decode<InstinctArgs>()
+        let .Some(args) = decoded else { return mcp.Tool.Result.error("Invalid arguments for instinct_upsert") }
+        match upsert_instinct(args) {
+            .Ok(rec) => mcp.Tool.Result.text(std.json.encode(rec)),
+            .Err(msg) => mcp.Tool.Result.error(msg),
+        }
+    } else if name == "memory_doctor" {
+        mcp.Tool.Result.text(memory_doctor_json())
+    } else {
+        mcp.Tool.Result.error("Unknown tool: $name")
+    }
+}
+
+priv fn ensure_local_dir() -> Result<str, str> needs { std.sys.Fs } {
+    let dir = ".ai/.local"
+    if ssn_core.is_symlink_quiet(".ai") || ssn_core.is_symlink_quiet(dir) {
+        return .Err("Refusing symbolic link in .ai/.local memory path")
+    }
+    if (try std.sys.Fs.make_dir_all(dir)) is .Err(_) {
+        return .Err("Failed to create .ai/.local directory")
+    }
+    let gi = "$dir/.gitignore"
+    if !ssn_core.exists_quiet(gi) {
+        let _ = try std.sys.write_text(gi, "*\n!.gitignore\n")
+    }
+    let db_path = "$dir/memory.sqlite"
+    if ssn_core.is_symlink_quiet(db_path) {
+        return .Err("Refusing symbolic link memory database file")
+    }
+    .Ok(db_path)
+}
+
+priv fn run_server() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let db_path = match ensure_local_dir() {
+        .Ok(p) => p,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("ssn-mcp: $e")
+            return 1u8
+        }
+    }
+    try {
+        provide { sql.sqlite.Open(db_path, sql.sqlite.OpenOptions {}) } {
+            init_schema()?
+            let catalog = build_catalog()?
+            let session = mcp.Session.new(mcp.Session.Config.new("ssn-memory", "1.0.0"), move catalog)?
+            let runner = mcp.stdio.Runner.new()
+            while runner.next(mut session)? is .Some(event) {
+                match move event {
+                    .CallTool(call) => {
+                        let out = handle_tool_call(call.clone())
+                        let _ = session.reply_tool(call.id, move out)
+                    }
+                    _ => ()
+                }
+            }
+            0u8
+        }
+    } catch {
+        mcp.Error { message, .. } => { std.sys.Stdio.eprintln("ssn-mcp: $message"); 1u8 }
+        mcp.stdio.Error { message, .. } => { std.sys.Stdio.eprintln("ssn-mcp: $message"); 1u8 }
+        _ => { std.sys.Stdio.eprintln("ssn-mcp: sqlite error"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_server()
+    }
+}

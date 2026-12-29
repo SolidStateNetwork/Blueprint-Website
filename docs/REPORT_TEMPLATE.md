@@ -21,15 +21,17 @@ Save every run's final report to gitignored `test-results/reports/YYYY-MM-DD-HHM
 
 ## 3. Verifikation & Gates
 
-- `npm run format:check`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- `npm run typecheck`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- `npm run build`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- `node verify-governance.mjs`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- `npm run verify:lexicon`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- `npm run verify:tokens`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- `npm run verify:audit`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
-- **Playwright Screenshots (`1440px` & `390px`):** bestanden (<Pfad>) | fehlgeschlagen | uebersprungen (<Umgebung>: <Grund>)
-- **axe-core WCAG 2.1 AA:** bestanden (0 Findings) | fehlgeschlagen | uebersprungen (<Umgebung>: <Grund>)
+- `./ssn check` (`blood check --all-errors`): bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn lint` (`blood lint`): bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn test` (`blood test --all-reaching`): bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn build`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn verify-governance`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn verify-lexicon`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn verify-tokens`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn arch-seam-audit --strict`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn audit-deps-ci --strict`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn validate-ux UX.md --strict`: bestanden | fehlgeschlagen | uebersprungen (<Grund>)
+- `./ssn ui-verify` (Headless Chrome CDP `1440px` & `390px`, Light/Dark WCAG 2.1 AA): bestanden (<Pfad>) | fehlgeschlagen | uebersprungen (<Grund>)
 - **Visuelle Pruefung:** bestanden | offen (<Grund>)
 
 ## 4. Offene Punkte / Naechste Schritte
