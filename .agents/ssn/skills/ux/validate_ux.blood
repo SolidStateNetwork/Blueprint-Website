@@ -18,21 +18,144 @@ priv fn has_flag(args: [str], flag: str) -> bool {
     false
 }
 
-/// Validates a 12-section `UX.md` v1 specification (`1..12` or `0..11`).
-pub fn validate_ux_text(content: str) -> Vec<str> {
+priv fn parse_section_number(line: str) -> Option<u64> {
+    let t = line.trim()
+    if !t.starts_with("## ") { return .None }
+    let rest = t[3..t.len()].trim()
+    let bs: [u8] = rest
+    let i: u64 = 0
+    let val: u64 = 0
+    while i < bs.len() && ssn.lib.text.is_ascii_digit(bs[i]) {
+        val = val * 10 + (bs[i] - '0').to_u64()
+        i += 1
+    }
+    if i > 0 && i < bs.len() && bs[i] == '.' { .Some(val) } else { .None }
+}
+
+priv fn extract_first_route_cell(row: str) -> Option<str> {
+    let parts = row.split("|")
+    if parts.len() < 3 { return .None }
+    let cell = parts[1].trim().replace("`", "")
+    if !cell.starts_with("/") || cell.starts_with("//") || cell.contains(" ") { return .None }
+    .Some(cell)
+}
+
+/// Extracts all leading-`/` routes declared in Section 2's markdown route table.
+pub fn extract_declared_routes(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let sec: u64 = 0
+    for line in ssn.lib.text.split_lines(content) {
+        if parse_section_number(line) is .Some(n) { sec = n; continue }
+        if sec != 2 { continue }
+        let t = line.trim()
+        if !t.starts_with("|") { continue }
+        if extract_first_route_cell(t) is .Some(route) {
+            if !ssn.lib.text.vec_contains(out, route) { out.push(route) }
+        }
+    }
+    out
+}
+
+priv fn has_raw_hex(line: str) -> bool {
+    let bs: [u8] = line
+    let n = bs.len()
+    let i: u64 = 0
+    while i < n {
+        if bs[i] == '#' {
+            let prev_ok = i == 0 || !ssn.lib.text.is_ascii_alnum(bs[i - 1])
+            if prev_ok {
+                let j = i + 1
+                while j < n && ssn.lib.text.is_hex_digit(bs[j]) { j += 1 }
+                let hlen = j - (i + 1)
+                let next_ok = j >= n || !ssn.lib.text.is_ascii_alnum(bs[j])
+                if next_ok && (hlen == 3 || hlen == 6) { return true }
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn check_matrix_parity(content: str, routes: [str], mut errs: Vec<str>) {
+    let found = Set.new<str>()
+    let sec: u64 = 0
+    for line in ssn.lib.text.split_lines(content) {
+        if parse_section_number(line) is .Some(n) { sec = n; continue }
+        if sec != 6 { continue }
+        let t = line.trim()
+        if !t.starts_with("|") { continue }
+        let .Some(route) = extract_first_route_cell(t) else { continue }
+        let parts = t.split("|")
+        if parts.len() < 7 {
+            errs.push("UX.md Section 6 row for '$route' must define all 4 state columns (loading, empty, error, populated)")
+            continue
+        }
+        let names: [str; 4] = ["loading", "empty", "error", "populated"]
+        for ci in 0..4 {
+            let cell = parts[2 + ci].trim()
+            if cell.is_empty() || cell == "-" {
+                errs.push("UX.md Section 6 '$route' has empty '${names[ci]}' state cell")
+            }
+        }
+        let err_low = ssn.lib.text.lower(parts[4])
+        if !(err_low.contains("fallback") || err_low.contains("retry") || err_low.contains("return") || err_low.contains("back to") || err_low.contains("pointing back") || err_low.contains("/")) {
+            errs.push("UX.md Section 6 '$route' error state must specify a recovery or fallback action")
+        }
+        if route == "/404" && !parts[4].contains("/") {
+            errs.push("UX.md Section 6 '/404' error state must link back to '/'")
+        }
+        let _ = found.insert(route)
+    }
+    for r in routes {
+        if !found.contains(r) {
+            errs.push("UX.md route '$r' declared in Section 2 is missing from Section 6 4-state matrix")
+        }
+    }
+}
+
+/// Validates a 12-section `UX.md` v1 specification (frontmatter, section order, route parity, recovery, zero raw hex).
+pub fn validate_ux_text(content: str, strict: bool = false) -> Vec<str> {
     let errs: Vec<str> = []
     let low = ssn.lib.text.lower(content)
+    let has_fm = content.trim_start().starts_with("---")
+    if has_fm || strict {
+        let fm = ssn.lib.parsers.parse_frontmatter_strict(content)
+        if !fm.ok {
+            for e in fm.errors { errs.push("UX.md frontmatter: $e") }
+        } else if strict {
+            for k in ["title", "version", "status"] {
+                if (fm.get(k) ?? "").is_empty() {
+                    errs.push("UX.md frontmatter missing required key '$k'")
+                }
+            }
+        }
+    }
     let h2_count: u64 = 0
+    let expected_num: u64 = 1
+    let sec_order_ok = true
     for line in ssn.lib.text.split_lines(content) {
         let t = line.trim()
-        if t.starts_with("## ") { h2_count += 1 }
+        if t.starts_with("## ") {
+            h2_count += 1
+            if parse_section_number(t) is .Some(n) {
+                if n != expected_num { sec_order_ok = false }
+                expected_num += 1
+            } else if strict {
+                sec_order_ok = false
+            }
+        }
+        if strict && has_raw_hex(line) && !t.starts_with("```") {
+            errs.push("UX.md must remain brand-token-free (raw hex color found): '$t'")
+        }
     }
     if h2_count < 12 {
         errs.push("UX.md requires 12 top-level ## sections (found ${ssn.lib.text.u64_str(h2_count)})")
+    } else if strict && !sec_order_ok {
+        errs.push("UX.md sections must be numbered strictly ## 1. through ## 12.")
     }
     let required_states: [str; 4] = ["loading", "empty", "error", "populated"]
     for st in required_states {
-        if !low.contains(st) { errs.push("UX.md missing required 4-state view matrix state: \"${st}\"") }
+        if !low.contains(st) { errs.push("UX.md missing required 4-state view matrix state: \"$st\"") }
     }
     if !low.contains("320px") && !low.contains("320 px") {
         errs.push("UX.md must specify responsive reflow down to 320px")
@@ -43,35 +166,44 @@ pub fn validate_ux_text(content: str) -> Vec<str> {
     if low.contains("todo: fill") || low.contains("tbd") {
         errs.push("UX.md contains unfinished placeholder markers (TODO/TBD)")
     }
+    if strict {
+        let routes = extract_declared_routes(content)
+        if routes.is_empty() {
+            errs.push("UX.md Section 2 must declare at least one route row (leading '/')")
+        } else {
+            check_matrix_parity(content, routes, mut errs)
+        }
+    }
     errs
 }
 
 /// Reads and validates `path` as a `UX.md` v1 structural UI/UX specification.
-pub fn validate_ux_file(path: str) -> Vec<str> needs { std.sys.Fs } {
+pub fn validate_ux_file(path: str, strict: bool = true) -> Vec<str> needs { std.sys.Fs } {
     let .Some(body) = ssn.lib.fs.read_text_safe(path) else {
-        return ["Cannot read UX spec file: ${path}"]
+        return ["Cannot read UX spec file: $path"]
     }
-    validate_ux_text(body)
+    validate_ux_text(body, strict)
 }
 
-/// CLI entrypoint: `blood run ssn.ux.validate_ux.main -- [UX.md] [--json]`.
+/// CLI entrypoint: `blood run ssn.ux.validate_ux.main -- [UX.md] [--strict] [--json]`.
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     let target = "UX.md"
-    for i in 1..args.len() {
+    for i in 0..args.len() {
         if !args[i].starts_with("-") { target = args[i].clone(); break }
     }
     if flag_val(args, "--file") is .Some(f) { target = f }
-    let errs = validate_ux_file(target)
+    let strict = has_flag(args, "--strict")
+    let errs = validate_ux_file(target, strict)
     let ok = errs.len() == 0
     if has_flag(args, "--json") {
         let ea = "["
         for i in 0..errs.len() { if i > 0 { ea.push(",") }; ea.push(ssn.lib.text.json_quote(errs[i])) }
         ea.push("]")
-        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"file\":${ssn.lib.text.json_quote(target)},\"errors\":${ea}}\n")?
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"file\":${ssn.lib.text.json_quote(target)},\"errors\":$ea}\n")?
         return if ok { 0 } else { 1 }
     }
-    for e in errs { std.sys.Stdio.eprintln("ERROR: ${e}") }
-    std.sys.Stdio.write_out("UX validation (${target}): ${if ok { "PASS" } else { "FAIL" }} (${ssn.lib.text.u64_str(errs.len())} error(s)).\n")?
+    for e in errs { std.sys.Stdio.eprintln("ERROR: $e") }
+    std.sys.Stdio.write_out("UX validation ($target): ${if ok { "PASS" } else { "FAIL" }} (${ssn.lib.text.u64_str(errs.len())} error(s)).\n")?
     if ok { 0 } else { 1 }
 }

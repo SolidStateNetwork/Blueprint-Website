@@ -22,7 +22,7 @@ priv fn copy_tree(src_dir: str, dst_dir: str) needs { std.sys.Fs } fails { std.s
     }
 }
 
-priv fn build_favicon_svg(cfg: SiteConfig) -> str {
+priv fn build_favicon_svg(cfg: Config) -> str {
     let p = light_palette()
     let mark = esc(cfg.brandMark)
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\">\n  <rect width=\"32\" height=\"32\" rx=\"8\" fill=\"${p.ink}\" />\n  <text x=\"16\" y=\"21\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"${p.surface}\">$mark</text>\n</svg>\n"
@@ -53,13 +53,13 @@ pub fn build_site(root: str, out_dir: str) -> u64 needs { std.sys.Fs } fails { s
 
     copy_tree(public_dir, out_dir)?
     std.sys.write_text(std.path.join(blood_dir, css_file), bundled_css)?
-    std.sys.write_text(std.path.join(out_dir, "favicon.svg"), build_favicon_svg(cfg.clone()))?
+    std.sys.write_text(std.path.join(out_dir, "favicon.svg"), build_favicon_svg(cfg))?
     std.sys.write_text(std.path.join(out_dir, "robots.txt"), build_robots_txt(cfg.domain))?
 
-    let index_html = render_index_page(cfg.clone(), faqs, css_href.clone())
-    let impressum_html = render_impressum_page(cfg.clone(), css_href.clone())
-    let datenschutz_html = render_datenschutz_page(cfg.clone(), css_href.clone())
-    let not_found_html = render_not_found_page(cfg.clone(), css_href)
+    let index_html = render_index_page(cfg, faqs, css_href)
+    let impressum_html = render_impressum_page(cfg, css_href)
+    let datenschutz_html = render_datenschutz_page(cfg, css_href)
+    let not_found_html = render_not_found_page(cfg, css_href)
 
     std.sys.write_text(std.path.join(out_dir, "index.html"), index_html)?
     std.sys.write_text(std.path.join(out_dir, "impressum/index.html"), impressum_html)?

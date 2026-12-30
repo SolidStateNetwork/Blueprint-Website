@@ -64,16 +64,26 @@ priv fn has_flag(args: [str], name: str) -> bool {
     false
 }
 
+/// Client brand seed fields for generating `src/data/site_data.blood`.
+pub struct BrandSeed {
+    pub name: str
+    pub mark: str
+    pub tagline: str
+    pub domain: str
+    pub register: str
+    pub email: str
+}
+
 /// Renders typed Pure-Blood `src/data/site_data.blood` content for a new client project.
-pub fn render_site_data_blood(name: str, mark: str, tagline: str, domain: str, register: str, email: str) -> str {
-    let q_name = ssn.lib.text.json_quote(name)
-    let q_mark = ssn.lib.text.json_quote(mark)
-    let q_tag = ssn.lib.text.json_quote(tagline)
-    let q_desc = ssn.lib.text.json_quote("Offizielle Website von $name – schnell, barrierefrei und DSGVO-konform.")
-    let q_dom = ssn.lib.text.json_quote(domain)
-    let q_reg = ssn.lib.text.json_quote(register)
-    let q_mail = ssn.lib.text.json_quote(email)
-    "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\n\nnamespace site\n\npub fn default_site_config() -> SiteConfig {\n    SiteConfig {\n        brandName: $q_name,\n        brandMark: $q_mark,\n        tagline: $q_tag,\n        defaultDescription: $q_desc,\n        locale: \"de-DE\",\n        addressRegister: $q_reg,\n        domain: $q_dom,\n        ogImage: \"\",\n        contactEmail: $q_mail,\n        formEndpoint: \"\",\n        ctaLabel: \"Kontakt aufnehmen\",\n        ctaHref: \"/#kontakt\",\n        navigation: [\n            NavItem { label: \"Leistungen\", href: \"/#leistungen\" },\n            NavItem { label: \"Über uns\", href: \"/#ueber-uns\" },\n            NavItem { label: \"Kontakt\", href: \"/#kontakt\" },\n        ],\n        legal: LegalInfo {\n            companyName: $q_name,\n            street: \"[Straße und Hausnummer]\",\n            postalCodeAndCity: \"[PLZ Ort]\",\n            country: \"Deutschland\",\n            representative: \"[Vertretungsberechtigte Person]\",\n            phone: \"[Telefonnummer]\",\n            vatId: \"[USt-IdNr. optional]\",\n        },\n    }\n}\n"
+pub fn render_site_data_blood(seed: BrandSeed) -> str {
+    let q_name = ssn.lib.text.json_quote(seed.name)
+    let q_mark = ssn.lib.text.json_quote(seed.mark)
+    let q_tag = ssn.lib.text.json_quote(seed.tagline)
+    let q_desc = ssn.lib.text.json_quote("Offizielle Website von ${seed.name} – schnell, barrierefrei und DSGVO-konform.")
+    let q_dom = ssn.lib.text.json_quote(seed.domain)
+    let q_reg = ssn.lib.text.json_quote(seed.register)
+    let q_mail = ssn.lib.text.json_quote(seed.email)
+    "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\n\nnamespace site\n\npub fn default_site_config() -> Config {\n    Config {\n        brandName: $q_name,\n        brandMark: $q_mark,\n        tagline: $q_tag,\n        defaultDescription: $q_desc,\n        locale: \"de-DE\",\n        addressRegister: $q_reg,\n        domain: $q_dom,\n        ogImage: \"\",\n        contactEmail: $q_mail,\n        formEndpoint: \"\",\n        ctaLabel: \"Kontakt aufnehmen\",\n        ctaHref: \"/#kontakt\",\n        navigation: [\n            NavItem { label: \"Leistungen\", href: \"/#leistungen\" },\n            NavItem { label: \"Über uns\", href: \"/#ueber-uns\" },\n            NavItem { label: \"Kontakt\", href: \"/#kontakt\" },\n        ],\n        legal: LegalInfo {\n            companyName: $q_name,\n            street: \"[Straße und Hausnummer]\",\n            postalCodeAndCity: \"[PLZ Ort]\",\n            country: \"Deutschland\",\n            representative: \"[Vertretungsberechtigte Person]\",\n            phone: \"[Telefonnummer]\",\n            vatId: \"[USt-IdNr. optional]\",\n        },\n    }\n}\n"
 }
 
 /// CLI entrypoint: `blood run ssn.site.kickoff.main -- --name "Company" --domain "https://company.de" [--register Sie|Du] [--email ...] [--slug ...] [--mark ...] [--dry-run]`.
@@ -110,7 +120,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         "Klare Lösungen für Ihre Kundinnen und Kunden."
     }
     if !dry_run {
-        ssn.lib.fs.write_text_parents("src/data/site_data.blood", render_site_data_blood(name, mark, tagline, domain, register, email))?
+        ssn.lib.fs.write_text_parents("src/data/site_data.blood", render_site_data_blood(BrandSeed { name: name.clone(), mark: mark.clone(), tagline, domain: domain.clone(), register: register.clone(), email: email.clone() }))?
         let ans = if register == "Du" { "[Antwort vor Go-Live anpassen] Beschreibe hier die ersten Schritte für deine Anfrage." } else { "[Antwort vor Go-Live anpassen] Beschreiben Sie hier die ersten Schritte für Ihre Anfrage." }
         let faq_src = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\n\nnamespace site\n\npub fn default_faqs() -> Vec<FaqEntry> {\n    [\n        FaqEntry {\n            id: \"ablauf\",\n            question: \"Wie läuft die Zusammenarbeit typischerweise ab?\",\n            answer: ${ssn.lib.text.json_quote(ans)},\n            order: 1,\n            locale: \"de-DE\",\n        },\n    ]\n}\n"
         ssn.lib.fs.write_text_parents("src/data/faq_data.blood", faq_src)?

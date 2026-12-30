@@ -3,4 +3,4 @@ description: "SolidStateNetwork 100% Pure-Blood v0.0.28 governance rules"
 alwaysApply: true
 ---
 
-Read and obey `AGENTS.md`. Keep the repository 100% Pure Blood `v0.0.28` (`<= 300` lines per `.blood` file, LF endings, explicit `caps:`/`needs`/`fails`, zero `.css`/`.sh`/`.js`/`.ts`/`.py`/`.rs`/`.go`/`.conf` files, zero secrets). Verify changes with `blood check --all-errors`, `blood lint`, `blood run ssn.verify.main`, `blood test --all-reaching`, and `blood run ssn.site.ui_verify.main` (`blood-browser v0.1.12`).
+Read and obey `AGENTS.md`. Keep the repository 100% Pure Blood `v0.0.28` (`<= 300` lines per `.blood` file, LF endings, explicit `caps:`/`needs`/`fails`, canonical brace closures, zero `.css`/`.sh`/`.js`/`.ts`/`.py`/`.rs`/`.go`/`.conf` files, zero secrets). Reuse canonical `source: .Blood` owners (`ui.tokens`, `html`, `motion`, `verify`) instead of mirroring helpers locally. Verify changes with `blood check --all-errors`, `blood lint`, `blood run ssn.verify.main`, `blood run ssn.site.verify_tokens.main`, `blood run ssn.ux.validate_ux.main -- UX.md --strict`, `blood test --all-reaching`, and `blood run ssn.site.ui_verify.main` (`blood-browser v0.1.12`).

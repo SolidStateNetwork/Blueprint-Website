@@ -2,7 +2,7 @@
 // Copyright (c) 2026 SolidStateNetwork
 namespace ssn.motion.spring_tokens
 
-/// Solved damped harmonic oscillator spring descriptor.
+/// Solved damped harmonic oscillator spring descriptor backed by first-party `pkg/motion`.
 pub struct SpringToken {
     pub name: str
     pub stiffness: f64
@@ -29,62 +29,85 @@ priv fn has_flag(args: [str], flag: str) -> bool {
     false
 }
 
-/// Solves damped spring displacement `x(t)` normalized from `0.0` to `1.0`.
+/// Samples a spring displacement `x(t)` via first-party `motion.segment` + `motion.pose`.
 pub fn sample_spring_normalized(stiffness: f64, damping: f64, mass: f64, t_sec: f64) -> f64 {
     let m = if mass > 0.001 { mass } else { 1.0 }
     let k = if stiffness > 0.1 { stiffness } else { 180.0 }
     let c = if damping >= 0.0 { damping } else { 0.0 }
     let omega0 = std.f64.sqrt(k / m)
     let zeta = c / (2.0 * std.f64.sqrt(k * m))
-    if zeta < 1.0 {
-        let omegad = omega0 * std.f64.sqrt(1.0 - zeta * zeta)
-        let decay = std.f64.exp(-zeta * omega0 * t_sec)
-        let val = 1.0 - decay * (std.f64.cos(omegad * t_sec) + (zeta / std.f64.sqrt(1.0 - zeta * zeta)) * std.f64.sin(omegad * t_sec))
-        val
-    } else if zeta == 1.0 {
-        1.0 - std.f64.exp(-omega0 * t_sec) * (1.0 + omega0 * t_sec)
-    } else {
-        let r = std.f64.sqrt(zeta * zeta - 1.0)
-        let r1 = -omega0 * (zeta - r)
-        let r2 = -omega0 * (zeta + r)
-        let c1 = r2 / (r2 - r1)
-        let c2 = -r1 / (r2 - r1)
-        1.0 - (c1 * std.f64.exp(r1 * t_sec) + c2 * std.f64.exp(r2 * t_sec))
-    }
+    let bounce = if zeta < 1.0 { 1.0 - zeta } else { 0.0 }
+    let duration = (2.0 * 3.141592653589793 / omega0).to_f32()
+    let spring = motion.Spring { duration, bounce: bounce.to_f32() }
+    let seg = motion.segment(spring, 0.0, 0.0, 1.0)
+    motion.pose(seg, t_sec.to_f32()).x.to_f64()
 }
 
-/// Generates a named `SpringToken` with settle duration and CSS `linear(...)` stops.
-pub fn solve_spring_token(name: str, stiffness: f64, damping: f64, mass: f64 = 1.0) -> SpringToken {
-    let m = if mass > 0.001 { mass } else { 1.0 }
-    let k = if stiffness > 0.1 { stiffness } else { 180.0 }
-    let zeta = damping / (2.0 * std.f64.sqrt(k * m))
-    let settle_s: f64 = 0.05
-    while settle_s < 4.0 {
-        let x = sample_spring_normalized(k, damping, m, settle_s)
-        let err = if x > 1.0 { x - 1.0 } else { 1.0 - x }
+/// Generates a `SpringToken` directly from a canonical `pkg/motion` `motion.Spring`.
+pub fn solve_motion_spring(name: str, spring: motion.Spring) -> SpringToken {
+    let seg = motion.segment(spring, 0.0, 0.0, 1.0)
+    let dur = if spring.duration > 0.05 { spring.duration } else { 0.25 }
+    let settle_s: f32 = 0.05
+    while settle_s < motion.MAX_SETTLE && settle_s < 4.0 {
+        let p = motion.pose(seg, settle_s)
+        let err = if p.x > 1.0 { p.x - 1.0 } else { 1.0 - p.x }
         if err < 0.005 && settle_s >= 0.12 { break }
         settle_s = settle_s + 0.01
     }
     let stops = "linear("
     for i in 0..17 {
         if i > 0 { stops.push(", ") }
-        let t = settle_s * (i.to_f64()) / 16.0
-        let v = sample_spring_normalized(k, damping, m, t)
+        let t = settle_s * (i.to_f32()) / 16.0
+        let v = motion.pose(seg, t).x.to_f64()
         let pct = (v * 1000.0).to_i64().to_f64() / 1000.0
         stops.push(std.text.show<f64>(pct))
     }
     stops.push(")")
-    let settle_ms = (settle_s * 1000.0).to_u64()
-    SpringToken { name: name.clone(), stiffness: k, damping, mass: m, zeta, settle_ms, css_linear: stops }
+    let omega0 = 2.0 * 3.141592653589793 / dur.to_f64()
+    let k = omega0 * omega0
+    let zeta = if spring.bounce >= 0.0 && spring.bounce < 1.0 { 1.0 - spring.bounce.to_f64() } else { 1.0 }
+    let c = 2.0 * zeta * omega0
+    let settle_ms = (settle_s.to_f64() * 1000.0).to_u64()
+    SpringToken { name: name.clone(), stiffness: k, damping: c, mass: 1.0, zeta, settle_ms, css_linear: stops }
 }
 
-/// Returns preset spring physics tokens mapped to Blood `motion.Spring` semantics.
+/// Generates a named `SpringToken` from stiffness/damping/mass via `motion.segment` + `motion.pose`.
+pub fn solve_spring_token(name: str, stiffness: f64, damping: f64, mass: f64 = 1.0) -> SpringToken {
+    let m = if mass > 0.001 { mass } else { 1.0 }
+    let k = if stiffness > 0.1 { stiffness } else { 180.0 }
+    let c = if damping >= 0.0 { damping } else { 0.0 }
+    let omega0 = std.f64.sqrt(k / m)
+    let zeta = c / (2.0 * std.f64.sqrt(k * m))
+    let bounce = if zeta < 1.0 { 1.0 - zeta } else { 0.0 }
+    let spring = motion.Spring { duration: (2.0 * 3.141592653589793 / omega0).to_f32(), bounce: bounce.to_f32() }
+    let tok = solve_motion_spring(name, spring)
+    SpringToken { name: tok.name, stiffness: k, damping: c, mass: m, zeta, settle_ms: tok.settle_ms, css_linear: tok.css_linear }
+}
+
+/// Canonical `motion.Ease.snap()` CSS cubic-bezier token string.
+pub fn css_ease_snap() -> str {
+    let _ = motion.Ease.snap()
+    "cubic-bezier(0.16, 1, 0.3, 1)"
+}
+
+/// Returns all 6 `ssn-motion` presets, `smooth`, and the canonical `pkg/motion` tokens.
 pub fn preset_tokens() -> Vec<SpringToken> {
     [
-        solve_spring_token("snappy", 380.0, 32.0, 1.0),
+        solve_spring_token("crisp", 460.0, 36.0, 1.0),
+        solve_spring_token("snappy", 380.0, 28.0, 1.0),
+        solve_spring_token("default", 260.0, 24.0, 1.0),
+        solve_spring_token("gentle", 170.0, 22.0, 1.0),
+        solve_spring_token("sheet", 220.0, 28.0, 1.1),
+        solve_spring_token("bouncy", 300.0, 16.0, 1.0),
         solve_spring_token("smooth", 220.0, 26.0, 1.0),
-        solve_spring_token("bouncy", 300.0, 18.0, 1.0),
-        solve_spring_token("sheet", 260.0, 30.0, 1.1),
+        solve_motion_spring("instant", motion.INSTANT.enter),
+        solve_motion_spring("snap", motion.SNAP.enter),
+        solve_motion_spring("settle", motion.SETTLE.enter),
+        solve_motion_spring("reflow", motion.REFLOW.enter),
+        solve_motion_spring("glide", motion.GLIDE.enter),
+        solve_motion_spring("morph", motion.MORPH.enter),
+        solve_motion_spring("pop", motion.POP.enter),
+        solve_motion_spring("swift", motion.SWIFT.enter),
     ]
 }
 
@@ -100,11 +123,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
         }
     }
     if chosen.len() == 0 {
-        std.sys.Stdio.eprintln("Unknown preset: ${filter}")
+        std.sys.Stdio.eprintln("Unknown preset: $filter")
         return 1
     }
     if has_flag(args, "--css") {
-        std.sys.Stdio.write_out(":root {\n")?
+        std.sys.Stdio.write_out(":root {\n  --site-ease-snap: ${css_ease_snap()};\n")?
         for t in chosen {
             std.sys.Stdio.write_out("  --spring-${t.name}-ms: ${ssn.lib.text.u64_str(t.settle_ms)}ms;\n")?
             std.sys.Stdio.write_out("  --spring-${t.name}-ease: ${t.css_linear};\n")?
@@ -129,6 +152,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
         out.push("{\"name\":${ssn.lib.text.json_quote(t.name)},\"stiffness\":${std.text.show<f64>(t.stiffness)},\"damping\":${std.text.show<f64>(t.damping)},\"mass\":${std.text.show<f64>(t.mass)},\"zeta\":${std.text.show<f64>(t.zeta)},\"settleMs\":${ssn.lib.text.u64_str(t.settle_ms)},\"cssLinear\":${ssn.lib.text.json_quote(t.css_linear)}}")
     }
     out.push("]")
-    std.sys.Stdio.write_out("${out}\n")?
+    std.sys.Stdio.write_out("$out\n")?
     0
 }

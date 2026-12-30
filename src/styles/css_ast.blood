@@ -58,6 +58,90 @@ pub fn css_var(name: str) -> str {
     "var($name)"
 }
 
+priv fn ascii_lower(s: str) -> str {
+    let bs: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    for i in 0..bs.len() {
+        let ch = bs[i]
+        if ch >= 'A' && ch <= 'Z' { out.push_byte(ch + 32u8) } else { out.push_byte(ch) }
+    }
+    out.into_str_lossy()
+}
+
+/// Returns true when a CSS property alters layout geometry and can trigger `HoverLayoutShift`.
+pub fn is_hover_shift_prop(prop: str) -> bool {
+    let p = ascii_lower(prop.trim())
+    let banned: [str; 24] = [
+        "width", "min-width", "max-width", "height", "min-height", "max-height",
+        "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+        "padding-inline", "padding-block",
+        "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+        "margin-inline", "margin-block",
+        "border-width", "font-size", "font-weight", "line-height",
+    ]
+    for item in banned {
+        if p == item { return true }
+    }
+    p == "gap"
+}
+
+/// Returns true when a selector targets a transient interactive state (`:hover`, `:focus`, `:active`).
+/// Excludes `.site-skip-link:focus`, which intentionally reveals the fixed `.sr-only` skip link.
+pub fn selector_is_ephemeral_state(sel: str) -> bool {
+    let s = ascii_lower(sel.trim())
+    if s.contains(".site-skip-link:focus") { return false }
+    s.contains(":hover") || s.contains(":focus") || s.contains(":active")
+}
+
+priv fn has_css_breakout(raw: str) -> bool {
+    let low = ascii_lower(raw)
+    low.contains("</style") || low.contains("@import") || low.contains("javascript:")
+        || low.contains("expression(") || low.contains("http://") || low.contains("https://")
+        || low.contains(";") || low.contains("{") || low.contains("}")
+}
+
+priv fn validate_rule(r: CssRule, mut errs: Vec<str>) {
+    let sel = r.selector.trim()
+    if sel.is_empty() || sel.contains("</style") || sel.contains("{") || sel.contains("}") {
+        errs.push("Invalid CSS selector: '$sel'")
+        return
+    }
+    let ephemeral = selector_is_ephemeral_state(sel)
+    for d in r.decls {
+        let prop = d.prop.trim()
+        let val = d.val.trim()
+        if prop.is_empty() || val.is_empty() {
+            errs.push("Empty CSS declaration in '$sel'")
+            continue
+        }
+        if has_css_breakout(prop) || has_css_breakout(val) {
+            errs.push("Unsafe CSS breakout or external URL in '$sel' ($prop: $val)")
+        }
+        if ephemeral && is_hover_shift_prop(prop) {
+            errs.push("HoverLayoutShift violation in '$sel': property '$prop' alters box geometry")
+        }
+    }
+}
+
+/// Validates stylesheet rules against CSS/HTML breakouts, external URLs, and `:hover` layout shifts.
+pub fn validate_stylesheet(sheet: Stylesheet) -> Vec<str> {
+    let errs: Vec<str> = []
+    for ff in sheet.fonts {
+        let u = ascii_lower(ff.src_url.trim())
+        if !u.starts_with("/") || u.starts_with("//") || has_css_breakout(ff.src_url) {
+            errs.push("Font src_url must be self-hosted local path: '${ff.src_url}'")
+        }
+    }
+    for r in sheet.rules { validate_rule(r, mut errs) }
+    for m in sheet.medias {
+        if m.query.trim().is_empty() || has_css_breakout(m.query) {
+            errs.push("Invalid @media query: '${m.query}'")
+        }
+        for r in m.rules { validate_rule(r, mut errs) }
+    }
+    errs
+}
+
 priv fn render_font_face(mut out: std.bytes.Bytes, ff: FontFace) {
     out.push_str("@font-face {\n")
     out.push_str("  font-family: \"${ff.family}\";\n")
@@ -80,17 +164,11 @@ priv fn render_rule(mut out: std.bytes.Bytes, r: CssRule, indent: str) {
 /// Deterministically renders a typed `Stylesheet` AST to UTF-8 CSS text.
 pub fn render_stylesheet(sheet: Stylesheet) -> str {
     let out = std.bytes.Bytes.with_capacity(16384)
-    for ff in sheet.fonts {
-        render_font_face(mut out, ff)
-    }
-    for r in sheet.rules {
-        render_rule(mut out, r, "")
-    }
+    for ff in sheet.fonts { render_font_face(mut out, ff) }
+    for r in sheet.rules { render_rule(mut out, r, "") }
     for m in sheet.medias {
         out.push_str("\n@media ${m.query} {\n")
-        for r in m.rules {
-            render_rule(mut out, r, "  ")
-        }
+        for r in m.rules { render_rule(mut out, r, "  ") }
         out.push_str("}\n")
     }
     out.into_str_lossy()

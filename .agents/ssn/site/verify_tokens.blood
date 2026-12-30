@@ -45,7 +45,132 @@ priv fn has_default_palette(line: str) -> Option<str> {
     .None
 }
 
-/// Checks `src/` for raw color literals outside `src/styles/tokens.blood` and verifies `memory/BLACKBOX.md`.
+priv fn hex_nib(b: u8) -> i64 {
+    if b >= '0' && b <= '9' { (b - '0').to_i64() }
+    else if b >= 'a' && b <= 'f' { (b - 'a' + 10).to_i64() }
+    else if b >= 'A' && b <= 'F' { (b - 'A' + 10).to_i64() }
+    else { -1 }
+}
+
+priv fn parse_hex_u32(raw: str) -> Option<u32> {
+    let bs: [u8] = raw.trim()
+    if bs.len() == 4 && bs[0] == '#' {
+        let r = hex_nib(bs[1]); let g = hex_nib(bs[2]); let b = hex_nib(bs[3])
+        if r < 0 || g < 0 || b < 0 { return .None }
+        return .Some(((r * 17 * 65536) + (g * 17 * 256) + (b * 17)).to_u32())
+    }
+    if bs.len() == 7 && bs[0] == '#' {
+        let r = hex_nib(bs[1]) * 16 + hex_nib(bs[2])
+        let g = hex_nib(bs[3]) * 16 + hex_nib(bs[4])
+        let b = hex_nib(bs[5]) * 16 + hex_nib(bs[6])
+        if r < 0 || g < 0 || b < 0 { return .None }
+        return .Some(((r * 65536) + (g * 256) + b).to_u32())
+    }
+    .None
+}
+
+priv fn extract_palette_map(src: str, fn_marker: str) -> Map<str, u32> {
+    let out = Map.new<str, u32>()
+    let in_fn = false
+    for line in ssn.lib.text.split_lines(src) {
+        let t = line.trim()
+        if t.contains(fn_marker) { in_fn = true; continue }
+        if !in_fn { continue }
+        if t == "}" { break }
+        let c_opt: Option<u64> = try { .Some(t.find(":")?) } catch { std.NotFound => .None }
+        if c_opt is .Some(colon) {
+            let key = t[0..colon].trim().clone()
+            let rhs = t[(colon + 1)..t.len()].trim()
+            if rhs.starts_with("\"#") {
+                let q_opt: Option<u64> = try { .Some(rhs.find_from("\"", 1)?) } catch { std.NotFound => .None }
+                if q_opt is .Some(end_q) {
+                    let hx = rhs[1..end_q].clone()
+                    if parse_hex_u32(hx) is .Some(rgb) { out.insert(key, rgb) }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn check_palette_pairs(label: str, pal: Map<str, u32>, mut errors: Vec<str>) {
+    let surfaces: [str; 6] = ["surface_sunken", "bg", "surface", "surface_muted", "surface_overlay", "surface_selected"]
+    let text_inks: [str; 6] = ["ink", "ink_muted", "accent", "success", "warning", "danger"]
+    let ui_inks: [str; 2] = ["border_strong", "focus"]
+    for s_key in surfaces {
+        let .Some(bg_rgb) = pal.get_cloned(s_key) else {
+            errors.push("src/styles/tokens.blood: missing $label token '$s_key'")
+            continue
+        }
+        for fg_key in text_inks {
+            let .Some(fg_rgb) = pal.get_cloned(fg_key) else {
+                errors.push("src/styles/tokens.blood: missing $label token '$fg_key'")
+                continue
+            }
+            if !ui.tokens.meets_aa(fg_rgb, bg_rgb) {
+                let cr = ui.tokens.contrast_ratio(fg_rgb, bg_rgb)
+                errors.push("src/styles/tokens.blood: $label '$fg_key' on '$s_key' fails WCAG 2.1 AA (${std.text.show<f32>(cr)} < 4.5)")
+            }
+        }
+        for ui_key in ui_inks {
+            let .Some(ui_rgb) = pal.get_cloned(ui_key) else {
+                errors.push("src/styles/tokens.blood: missing $label token '$ui_key'")
+                continue
+            }
+            if !ui.tokens.meets_aa_large(ui_rgb, bg_rgb) {
+                let cr = ui.tokens.contrast_ratio(ui_rgb, bg_rgb)
+                errors.push("src/styles/tokens.blood: $label '$ui_key' on '$s_key' fails WCAG 2.1 AA UI (${std.text.show<f32>(cr)} < 3.0)")
+            }
+        }
+    }
+    if pal.get_cloned("accent_ink") is .Some(ai) && pal.get_cloned("accent") is .Some(ac) {
+        if !ui.tokens.meets_aa(ai, ac) {
+            errors.push("src/styles/tokens.blood: $label 'accent_ink' on 'accent' fails WCAG 2.1 AA")
+        }
+    }
+    if pal.get_cloned("ink") is .Some(ik) && pal.get_cloned("accent_soft") is .Some(asf) {
+        if !ui.tokens.meets_aa(ik, asf) {
+            errors.push("src/styles/tokens.blood: $label 'ink' on 'accent_soft' fails WCAG 2.1 AA")
+        }
+    }
+}
+
+priv fn check_hover_shift_in_styles(src: str, mut errors: Vec<str>) {
+    let shift_props: [str; 12] = [
+        "\"width\"", "\"height\"", "\"padding\"", "\"padding-inline\"", "\"padding-block\"",
+        "\"margin\"", "\"margin-inline\"", "\"margin-block\"", "\"border-width\"",
+        "\"font-size\"", "\"font-weight\"", "\"gap\"",
+    ]
+    for line in ssn.lib.text.split_lines(src) {
+        let t = line.trim()
+        if t.starts_with("//") { continue }
+        if t.contains(".site-skip-link:focus") { continue }
+        let is_state = t.contains(":hover") || t.contains(":focus") || t.contains(":active")
+        if !is_state { continue }
+        for prop in shift_props {
+            if t.contains("decl($prop,") {
+                errors.push("src/styles/site_styles.blood: HoverLayoutShift risk in '$t' ($prop)")
+            }
+        }
+    }
+}
+
+/// Verifies `src/styles/tokens.blood` Light/Dark palettes via `ui.tokens` and hover layout invariance.
+pub fn audit_tokens_wcag(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    if ssn.lib.fs.read_text_safe(std.path.join(root, "src/styles/tokens.blood")) is .Some(tok_src) {
+        let light = extract_palette_map(tok_src, "fn light_palette()")
+        let dark = extract_palette_map(tok_src, "fn dark_palette()")
+        if !light.is_empty() { check_palette_pairs("light_palette", light, mut errors) }
+        if !dark.is_empty() { check_palette_pairs("dark_palette", dark, mut errors) }
+    }
+    if ssn.lib.fs.read_text_safe(std.path.join(root, "src/styles/site_styles.blood")) is .Some(st_src) {
+        check_hover_shift_in_styles(st_src, mut errors)
+    }
+    errors
+}
+
+/// Checks `src/` for raw color literals, `ui.tokens` WCAG 2.1 AA compliance, hover stability, and `memory/BLACKBOX.md`.
 pub fn check_tokens_and_blackbox(root: str) -> ssn.lib.shield_config.AuditResult needs { std.sys.Fs } {
     let errors: Vec<str> = []
     let warnings: Vec<str> = []
@@ -56,14 +181,13 @@ pub fn check_tokens_and_blackbox(root: str) -> ssn.lib.shield_config.AuditResult
         ssn.lib.fs.walk_files(src_dir, skip, mut files)
         for sub in files {
             let rel = "src/$sub"
-            if rel == "src/styles/tokens.blood" || rel == "src/site_tests.blood" { continue }
+            if rel == "src/styles/tokens.blood" || rel.ends_with("_tests.blood") { continue }
             if !rel.ends_with(".blood") { continue }
             let .Some(raw) = ssn.lib.fs.read_text_safe(std.path.join(root, rel)) else { continue }
             let lines = ssn.lib.text.split_lines(raw)
             for idx in 0..lines.len() {
                 let line = lines[idx]
-                let t = line.trim()
-                if t.starts_with("//") { continue }
+                if line.trim().starts_with("//") { continue }
                 if has_default_palette(line) is .Some(tok) {
                     errors.push("$rel:${ssn.lib.text.u64_str(idx + 1)}: forbidden default palette utility '$tok'")
                 }
@@ -76,15 +200,12 @@ pub fn check_tokens_and_blackbox(root: str) -> ssn.lib.shield_config.AuditResult
             }
         }
     }
+    for e in audit_tokens_wcag(root) { errors.push(e.clone()) }
     let bb_path = std.path.join(root, "memory/BLACKBOX.md")
     if ssn.lib.fs.read_text_safe(bb_path) is .Some(bb) {
         let lc = ssn.lib.text.count_lines(bb)
-        if lc > 650 {
-            errors.push("memory/BLACKBOX.md exceeds 650-line budget (${ssn.lib.text.u64_str(lc)})")
-        }
-        if !bb.contains("## [BB-") {
-            errors.push("memory/BLACKBOX.md must contain at least one [BB-XXX] entry")
-        }
+        if lc > 650 { errors.push("memory/BLACKBOX.md exceeds 650-line budget (${ssn.lib.text.u64_str(lc)})") }
+        if !bb.contains("## [BB-") { errors.push("memory/BLACKBOX.md must contain at least one [BB-XXX] entry") }
     } else {
         errors.push("Missing memory/BLACKBOX.md")
     }
@@ -96,6 +217,6 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError 
     let rep = check_tokens_and_blackbox(".")
     for e in rep.errors { std.sys.Stdio.eprintln("ERROR [verify-tokens]: $e") }
     if !rep.ok { return 1 }
-    std.sys.Stdio.write_out("OK: verify-tokens passed (zero raw colors outside src/styles/tokens.blood).\n")?
+    std.sys.Stdio.write_out("OK: verify-tokens passed (zero raw colors, ui.tokens WCAG AA across all surfaces, hover invariance).\n")?
     0
 }

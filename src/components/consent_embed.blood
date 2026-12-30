@@ -3,37 +3,60 @@
 
 namespace site
 
-/// Renders a zero-JS 2-click DSGVO consent embed using `<details>` + named `<iframe>` target.
-pub fn render_consent_embed(
-    cfg: SiteConfig,
-    frame_id: str,
-    src: str,
-    title: str,
-    provider_name: str,
-    aspect_ratio: str,
-    allow: str,
-) -> str {
-    let du = is_informal(cfg)
+/// Specification for a zero-JS 2-click DSGVO external embed.
+pub struct ConsentEmbed {
+    pub frame_id: str
+    pub src: str
+    pub title: str
+    pub provider_name: str
+    pub aspect_ratio: str = "16 / 9"
+    pub allow: str = "fullscreen"
+}
+
+/// Writes a zero-JS 2-click DSGVO consent embed using `<details>` + named `<iframe>` target.
+pub fn write_consent_embed(mut b: html.Buffer, config: Config, embed: ConsentEmbed) {
+    let du = is_informal(config)
     let notice = if du {
-        "Beim Laden dieses externen Inhalts von $provider_name werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer"
+        "Beim Laden dieses externen Inhalts von ${embed.provider_name} werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer"
     } else {
-        "Beim Laden dieses externen Inhalts von $provider_name werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer"
+        "Beim Laden dieses externen Inhalts von ${embed.provider_name} werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer"
     }
-    let ratio = if aspect_ratio.is_empty() { "16 / 9" } else { aspect_ratio }
-    let perms = if allow.is_empty() { "fullscreen" } else { allow }
-    let target_name = "consent-frame-${esc_attr(frame_id)}"
-    let safe_src = esc_attr(safe_url(src))
-    let out = std.bytes.Bytes.with_capacity(768)
-    out.push_str("<details class=\"site-consent-stage\" style=\"aspect-ratio: ${esc_attr(ratio)};\" data-consent-embed>\n")
-    out.push_str("  <summary class=\"site-consent-inner\">\n")
-    out.push_str("    <p class=\"site-eyebrow\">${esc(provider_name)}</p>\n")
-    out.push_str("    <p class=\"site-card-title\">${esc(title)}</p>\n")
-    out.push_str("    <p class=\"site-card-text\">${esc(notice)} <a href=\"/datenschutz\">Datenschutzerklärung</a>.</p>\n")
-    out.push_str("    <span class=\"site-btn-primary\">Inhalt freigeben</span>\n")
-    out.push_str("  </summary>\n")
-    out.push_str("  <div class=\"site-consent-inner\">\n")
-    out.push_str("    <a href=\"$safe_src\" target=\"$target_name\" rel=\"noopener noreferrer\" class=\"site-btn-primary\">Externen Inhalt von ${esc(provider_name)} laden</a>\n")
-    out.push_str("    <iframe name=\"$target_name\" src=\"about:blank\" title=\"${esc_attr(title)}\" allow=\"${esc_attr(perms)}\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-popups\" class=\"site-consent-iframe\"></iframe>\n")
-    out.push_str("  </div>\n</details>\n")
-    out.into_str_lossy()
+    let ratio = if embed.aspect_ratio.is_empty() { "16 / 9" } else { embed.aspect_ratio.clone() }
+    let perms = if embed.allow.is_empty() { "fullscreen" } else { embed.allow.clone() }
+    let target_name = "consent-frame-${embed.frame_id}"
+    let safe_src = safe_url(embed.src)
+    b.element_with("details", { t =>
+        t.attr("class", "site-consent-stage")
+        t.attr("data-consent-embed", "")
+        if html.is_safe_css_value(ratio) {
+            t.attr("style", "aspect-ratio: $ratio;")
+        }
+    }) { det =>
+        det.element_with("summary", { t => t.attr("class", "site-consent-inner") }) { sum =>
+            sum.element_with("p", { t => t.attr("class", "site-eyebrow") }) { p => p.text(embed.provider_name) }
+            sum.element_with("p", { t => t.attr("class", "site-card-title") }) { p => p.text(embed.title) }
+            sum.element_with("p", { t => t.attr("class", "site-card-text") }) { p =>
+                p.text("$notice ")
+                p.element_with("a", { t => t.attr("href", "/datenschutz") }) { a => a.text("Datenschutzerklärung") }
+                p.text(".")
+            }
+            sum.element_with("span", { t => t.attr("class", "site-btn-primary") }) { sp => sp.text("Inhalt freigeben") }
+        }
+        det.element_with("div", { t => t.attr("class", "site-consent-inner") }) { inner =>
+            inner.element_with("a", { t =>
+                t.attr("href", safe_src)
+                t.attr("target", target_name)
+                t.attr("rel", "noopener noreferrer")
+                t.attr("class", "site-btn-primary")
+            }) { a => a.text("Externen Inhalt von ${embed.provider_name} laden") }
+            inner.raw_trusted("<iframe name=\"${esc_attr(target_name)}\" src=\"about:blank\" title=\"${esc_attr(embed.title)}\" allow=\"${esc_attr(perms)}\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-popups\" class=\"site-consent-iframe\"></iframe>")
+        }
+    }
+}
+
+/// Renders a zero-JS 2-click DSGVO consent embed to an owned HTML string.
+priv fn render_consent_embed(config: Config, embed: ConsentEmbed) -> str {
+    let b = html.Buffer.with_capacity(768)
+    write_consent_embed(mut b, config, embed)
+    b.finish().into_str()
 }

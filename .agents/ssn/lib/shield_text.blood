@@ -236,41 +236,34 @@ priv fn contains_blood_block_comment_or_unsafe(text: str) -> (bool, bool) {
     (bad_comment, bad_unsafe)
 }
 
+/// File classification for text hygiene scanning.
+@derive(Copy, Eq)
+pub enum HygieneKind { Plain, Markdown, Code, Blood }
+
 /// Performs full text, secret, Unicode, path, stub, probe, and Blood-syntax hygiene checks.
-pub fn scan_text_hygiene(content: str, is_markdown: bool, is_code: bool, is_blood: bool, max_lines: u64 = 300) -> HygieneResult {
+pub fn scan_text_hygiene(content: str, kind: HygieneKind, max_lines: u64 = 300) -> HygieneResult {
     let errors: Vec<str> = []
     let warnings: Vec<str> = []
-    for name in scan_secrets(content) {
-        errors.push("Potential hardcoded secret (${name})")
-    }
-    for u in scan_unicode_safety(content) {
-        errors.push("Unsafe Unicode (${u.kind} ${u.code_point}) at ${ssn.lib.text.u64_str(u.line)}:${ssn.lib.text.u64_str(u.column)}")
-    }
+    let is_markdown = kind is .Markdown
+    let is_blood = kind is .Blood
+    let is_code = kind is .Code | .Blood
+    for name in scan_secrets(content) { errors.push("Potential hardcoded secret (${name})") }
+    for u in scan_unicode_safety(content) { errors.push("Unsafe Unicode (${u.kind} ${u.code_point}) at ${ssn.lib.text.u64_str(u.line)}:${ssn.lib.text.u64_str(u.column)}") }
     if has_cjk(content) { errors.push("Non-English (CJK) characters detected") }
     if has_merge_conflict(content, is_markdown) { errors.push("Unresolved Git merge conflict marker") }
-    for leak in scan_personal_paths(content) {
-        errors.push("Personal filesystem path \"${leak.path}\" at line ${ssn.lib.text.u64_str(leak.line)}")
-    }
+    for leak in scan_personal_paths(content) { errors.push("Personal filesystem path \"${leak.path}\" at line ${ssn.lib.text.u64_str(leak.line)}") }
     if is_code {
-        let stub_needle = "TO"
-        stub_needle.push("DO: implement later")
-        let probe_needle = "[SSN-"
-        probe_needle.push("DBG-")
-        if ssn.lib.text.contains_ci(content, stub_needle) {
-            errors.push("Forbidden unfinished production stub marker")
-        }
-        if content.contains(probe_needle) {
-            errors.push("Forbidden leftover diagnostic debug probe marker")
-        }
+        let stub_needle = "TO"; stub_needle.push("DO: implement later")
+        let probe_needle = "[SSN-"; probe_needle.push("DBG-")
+        if ssn.lib.text.contains_ci(content, stub_needle) { errors.push("Forbidden unfinished production stub marker") }
+        if content.contains(probe_needle) { errors.push("Forbidden leftover diagnostic debug probe marker") }
         if is_blood {
             let (has_bc, has_u) = contains_blood_block_comment_or_unsafe(content)
             if has_bc { errors.push("Forbidden /* */ block comment in Blood source") }
             if has_u { errors.push("Forbidden unsafe keyword in Blood source") }
         }
         let nlines = ssn.lib.text.count_lines(content)
-        if nlines > max_lines {
-            warnings.push("File exceeds ${ssn.lib.text.u64_str(max_lines)} lines (${ssn.lib.text.u64_str(nlines)} lines)")
-        }
+        if nlines > max_lines { warnings.push("File exceeds ${ssn.lib.text.u64_str(max_lines)} lines (${ssn.lib.text.u64_str(nlines)} lines)") }
     }
     HygieneResult { errors, warnings }
 }

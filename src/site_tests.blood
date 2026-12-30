@@ -3,8 +3,8 @@
 
 namespace site
 
-fn sample_config(register: str) -> SiteConfig {
-    SiteConfig {
+fn sample_config(register: str) -> Config {
+    Config {
         brandName: "Muster & Co <Test>",
         brandMark: "MC",
         tagline: "Klare Lösungen.",
@@ -28,6 +28,25 @@ fn sample_config(register: str) -> SiteConfig {
     }
 }
 
+@budget(max_heap_allocs: 0)
+priv fn buffer_reuse_no_alloc(mut b: html.Buffer) {
+    b.clear()
+    b.element_with("section", { t => t.attr("class", "site-section") }) { sec =>
+        sec.element_with("p", { t => t.attr("class", "site-card-text") }) { p =>
+            p.text("Static copy")
+        }
+    }
+    let _ = b.as_bytes()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn island_step_no_alloc() -> bool {
+    let s0 = IslandState {}
+    let .Some(s1) = step_island(s0, .ToggleNav) else { return false }
+    let .Some(s2) = step_island(s1, .EscapeKey) else { return false }
+    s2.nav is .Closed
+}
+
 test "escapes HTML and script tags safely with zero executable inline JS" {
     let cfg = sample_config("Sie")
     let html_out = render_index_page(cfg, [], "/_blood/site-bundle")
@@ -39,6 +58,42 @@ test "escapes HTML and script tags safely with zero executable inline JS" {
     assert html_out.contains("data-mobile-nav")
 }
 
+test "Capo.js head order places charset, viewport, title, and stylesheet before meta/JSON-LD" {
+    let cfg = sample_config("Sie")
+    let meta = PageMeta {
+        title: "Start",
+        description: "Test description.",
+        pathname: "/",
+        css_href: "/_blood/site.abcd1234.css",
+        preload_fonts: ["/fonts/inter-latin-400-normal.woff2", "//evil.example/font.woff2"],
+    }
+    let out = render_layout(cfg, meta, "<p>Body</p>")
+    let cs = out.find("charset=\"utf-8\"")?
+    let vp = out.find("name=\"viewport\"")?
+    let ti = out.find("<title>")?
+    let st = out.find("rel=\"stylesheet\"")?
+    let pl = out.find("rel=\"preload\"")?
+    let ds = out.find("name=\"description\"")?
+    let ld = out.find("application/ld+json")?
+    assert cs < vp && vp < ti && ti < st && st < pl && pl < ds && ds < ld
+    assert !out.contains("evil.example")
+}
+
+test "ui_kit callout emits non-color-only symbol and ARIA role" {
+    let b = html.Buffer.with_capacity(512)
+    write_callout(mut b, .Info, "Hint", "Details")
+    write_callout(mut b, .Danger, "Error", "Retry")
+    write_badge(mut b, "New", true)
+    write_button_link(mut b, "/#kontakt", "Ghost", ButtonOptions { kind: .Ghost })
+    write_divider(mut b)
+    let out = b.finish().into_str()
+    assert out.contains("role=\"status\"")
+    assert out.contains("role=\"alert\"")
+    assert out.contains("aria-hidden=\"true\"")
+    assert out.contains("site-btn-ghost")
+    assert out.contains("site-badge-muted")
+}
+
 test "switches contact copy between Sie and Du registers" {
     let formal = render_contact_section(sample_config("Sie"), "kontakt")
     let informal = render_contact_section(sample_config("Du"), "kontakt")
@@ -47,30 +102,35 @@ test "switches contact copy between Sie and Du registers" {
 }
 
 test "zero-JS 2-click consent embed blocks iframe src until click" {
-    let embed = render_consent_embed(sample_config("Sie"), "map", "https://example.org/embed", "Karte", "OpenMap", "16 / 9", "fullscreen")
+    let embed = render_consent_embed(sample_config("Sie"), ConsentEmbed { frame_id: "map", src: "https://example.org/embed", title: "Karte", provider_name: "OpenMap" })
     assert embed.contains("<details")
     assert embed.contains("src=\"about:blank\"")
     assert embed.contains("target=\"consent-frame-map\"")
 }
 
-test "Pure-Blood stylesheet tokens meet WCAG 2.1 AA in Light and Dark mode" {
+test "Pure-Blood stylesheet tokens meet WCAG 2.1 AA across all 6 surfaces in Light and Dark mode" {
+    assert palettes_meet_wcag_aa()
     let l = light_palette()
     let d = dark_palette()
-    assert token_contrast_ratio(l.ink, l.bg) >= 4.5
-    assert token_contrast_ratio(l.ink_muted, l.bg) >= 4.5
-    assert token_contrast_ratio(l.accent_ink, l.accent) >= 4.5
-    assert token_contrast_ratio(l.accent, l.bg) >= 4.5
-    assert token_contrast_ratio(d.ink, d.bg) >= 4.5
-    assert token_contrast_ratio(d.ink_muted, d.bg) >= 4.5
-    assert token_contrast_ratio(d.accent_ink, d.accent) >= 4.5
-    assert token_contrast_ratio(d.accent, d.bg) >= 4.5
+    assert token_contrast_ratio(l.success, l.surface_muted) >= 4.5
+    assert token_contrast_ratio(l.warning, l.surface_muted) >= 4.5
+    assert token_contrast_ratio(d.ink_muted, d.surface_selected) >= 4.5
+    assert token_contrast_ratio(d.border_strong, d.surface_selected) >= 3.0
     let css = build_site_stylesheet()
     assert css.contains("@font-face")
     assert css.contains("[data-theme=\"dark\"]")
-    assert css.contains("details.site-nav-mobile") || css.contains(".site-nav-mobile[open] > summary::before")
+    assert css.contains("--site-surface-sunken")
+    assert css.contains("--site-surface-selected")
+    assert css.contains("--site-border-strong")
+    assert css.contains("--site-ease-snap")
+    assert css.contains(".site-nav-mobile[open] > summary::before")
 }
 
-test "island state transitions and wasm export work deterministically" {
+test "zero-alloc html.Buffer reuse and island state transitions satisfy @budget" {
+    let b = html.Buffer.with_capacity(512)
+    buffer_reuse_no_alloc(mut b)
+    buffer_reuse_no_alloc(mut b)
+    assert island_step_no_alloc()
     assert toggle_nav(.Closed) is .Open
     assert toggle_nav(.Open) is .Closed
     assert close_nav() is .Closed

@@ -3,13 +3,14 @@
 namespace ssn.visual_audit
 
 /// Parsed RGB color channel values (`0..255`).
+@derive(Copy)
 pub struct Rgb {
     pub r: u8
     pub g: u8
     pub b: u8
 }
 
-/// Result of deterministic HTML/CSS SEO and landmark inspection.
+/// Result of deterministic HTML/CSS SEO, landmark, duplicate-ID, and Capo.js `<head>` inspection.
 pub struct SeoAudit {
     pub ok: bool
     pub has_title: bool
@@ -34,9 +35,7 @@ pub fn parse_hex_color(raw: str) -> Option<Rgb> {
     let h = s[1..s.len()].clone()
     let bs = std.bytes.of_str(h)
     if bs.len() == 3 {
-        let r = hex_val(bs[0])
-        let g = hex_val(bs[1])
-        let b = hex_val(bs[2])
+        let r = hex_val(bs[0]); let g = hex_val(bs[1]); let b = hex_val(bs[2])
         if r < 0 || g < 0 || b < 0 { return .None }
         return .Some(Rgb { r: (r * 17).to_u8(), g: (g * 17).to_u8(), b: (b * 17).to_u8() })
     }
@@ -50,31 +49,29 @@ pub fn parse_hex_color(raw: str) -> Option<Rgb> {
     .None
 }
 
-priv fn linearize(ch: u8) -> f64 {
-    let c = (ch.to_f64()) / 255.0
-    if c <= 0.03928 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+priv fn pack_rgb(c: Rgb) -> u32 {
+    (c.r.to_u32() << 16u32) | (c.g.to_u32() << 8u32) | c.b.to_u32()
 }
 
-/// Computes WCAG 2.1 relative luminance (`0.0..1.0`).
+/// Computes WCAG 2.1 relative luminance (`0.0..1.0`) via canonical `ui.tokens`.
 pub fn relative_luminance(c: Rgb) -> f64 {
-    0.2126 * linearize(c.r) + 0.7152 * linearize(c.g) + 0.0722 * linearize(c.b)
+    ui.tokens.relative_luminance(pack_rgb(c)).to_f64()
 }
 
-/// Computes WCAG 2.1 contrast ratio (`1.0..21.0`).
+/// Computes WCAG 2.1 contrast ratio (`1.0..21.0`) via canonical `ui.tokens`.
 pub fn contrast_ratio(fg: Rgb, bg: Rgb) -> f64 {
-    let l1 = relative_luminance(fg)
-    let l2 = relative_luminance(bg)
-    let hi = if l1 > l2 { l1 } else { l2 }
-    let lo = if l1 > l2 { l2 } else { l1 }
-    (hi + 0.05) / (lo + 0.05)
+    ui.tokens.contrast_ratio(pack_rgb(fg), pack_rgb(bg)).to_f64()
 }
 
-/// Returns true when foreground/background colors meet WCAG 2.1 AA (`4.5` normal, `3.0` large).
+/// Returns true when foreground/background colors meet WCAG 2.1 AA via canonical `ui.tokens`.
 pub fn passes_wcag_aa(fg_hex: str, bg_hex: str, large_text: bool = false) -> bool {
     let .Some(fg) = parse_hex_color(fg_hex) else { return false }
     let .Some(bg) = parse_hex_color(bg_hex) else { return false }
-    let min_ratio = if large_text { 3.0 } else { 4.5 }
-    contrast_ratio(fg, bg) >= min_ratio
+    if large_text {
+        ui.tokens.meets_aa_large(pack_rgb(fg), pack_rgb(bg))
+    } else {
+        ui.tokens.meets_aa(pack_rgb(fg), pack_rgb(bg))
+    }
 }
 
 /// Extracts CSS custom-property definitions (`--token: value`) from HTML or CSS text.
@@ -95,7 +92,39 @@ pub fn extract_css_tokens(text: str) -> Vec<(str, str)> {
     out
 }
 
-/// Runs static landmark and technical SEO inspection on HTML source.
+priv fn find_duplicate_ids(html: str) -> Vec<str> {
+    let seen = Set.new<str>()
+    let dups: Vec<str> = []
+    let cur: u64 = 0
+    while cur < html.len() {
+        let pos_opt: Option<u64> = try { .Some(html.find_from(" id=\"", cur)?) } catch { std.NotFound => .None }
+        let .Some(pos) = pos_opt else { break }
+        let start = pos + 5
+        let end_opt: Option<u64> = try { .Some(html.find_from("\"", start)?) } catch { std.NotFound => .None }
+        let .Some(end_q) = end_opt else { break }
+        let id_val = html[start..end_q].clone()
+        if !id_val.is_empty() && !seen.insert(id_val.clone()) {
+            dups.push(id_val)
+        }
+        cur = end_q + 1
+    }
+    dups
+}
+
+priv fn check_head_order(low: str, mut issues: Vec<str>) {
+    let css_opt: Option<u64> = try { .Some(low.find("rel=\"stylesheet\"")?) } catch { std.NotFound => .None }
+    let .Some(css_pos) = css_opt else { return }
+    let charset_opt: Option<u64> = try { .Some(low.find("charset=")?) } catch { std.NotFound => .None }
+    if charset_opt is .Some(cs_pos) {
+        if cs_pos > css_pos { issues.push("Capo.js head order: <meta charset> must precede stylesheet") }
+    }
+    let vp_opt: Option<u64> = try { .Some(low.find("name=\"viewport\"")?) } catch { std.NotFound => .None }
+    if vp_opt is .Some(vp_pos) {
+        if vp_pos > css_pos { issues.push("Capo.js head order: <meta name=\"viewport\"> must precede stylesheet") }
+    }
+}
+
+/// Runs static landmark, duplicate-ID, Capo.js `<head>` order, and technical SEO inspection on HTML.
 pub fn audit_html_seo(html: str) -> SeoAudit {
     let low = ssn.lib.text.lower(html)
     let has_title = low.contains("<title>") && low.contains("</title>")
@@ -109,5 +138,9 @@ pub fn audit_html_seo(html: str) -> SeoAudit {
     if !has_canonical { issues.push("Missing <link rel=\"canonical\">") }
     if !has_lang { issues.push("Missing lang attribute on <html>") }
     if !has_main { issues.push("Missing <main> semantic landmark") }
+    for dup in find_duplicate_ids(html) {
+        issues.push("Duplicate id attribute: #$dup")
+    }
+    check_head_order(low, mut issues)
     SeoAudit { ok: issues.len() == 0, has_title, has_description, has_canonical, has_lang, has_main, issues }
 }

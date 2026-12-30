@@ -77,7 +77,7 @@ pub fn validate_pr_body(body: str) -> Vec<str> {
 }
 
 /// CLI entrypoint: `blood run ssn.ship.pr_merge.main -- [--dry-run] [--branch REF] [--body-file FILE] [--json]`.
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if has_flag(args, "--help") || has_flag(args, "-h") {
         std.sys.Stdio.write_out("Usage: blood run ssn.ship.pr_merge.main -- [--dry-run] [--branch REF] [--body-file FILE] [--json]\n")?

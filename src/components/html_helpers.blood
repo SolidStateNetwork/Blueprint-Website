@@ -18,30 +18,18 @@ pub fn safe_url(raw: str) -> str {
     }
 }
 
-pub fn esc_json_str(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len() + 4)
-    let b: [u8] = s
-    for i in 0..b.len() {
-        let ch = b[i]
-        if ch == '"' {
-            out.push_str("\\\"")
-        } else if ch == '\\' {
-            out.push_str("\\\\")
-        } else if ch == '<' {
-            out.push_str("\\u003c")
-        } else if ch == '>' {
-            out.push_str("\\u003e")
-        } else if ch == '\n' {
-            out.push_str("\\n")
-        } else if ch == '\r' {
-            out.push_str("\\r")
-        } else if ch == '\t' {
-            out.push_str("\\t")
-        } else {
-            out.push_byte(ch)
-        }
+/// Returns true for local single-slash asset paths free of ASCII control bytes and protocol-relative prefixes.
+pub fn is_safe_local_asset(raw: str) -> bool {
+    let s = raw.trim()
+    if s.is_empty() { return false }
+    let bs: [u8] = s
+    if bs[0] != '/' { return false }
+    if bs.len() >= 2 && (bs[1] == '/' || bs[1] == '\\') { return false }
+    for i in 0..bs.len() {
+        let ch = bs[i]
+        if ch < 32u8 || ch == 127u8 { return false }
     }
-    out.into_str_lossy()
+    true
 }
 
 pub fn fnv1a_hex8(content: str) -> str {

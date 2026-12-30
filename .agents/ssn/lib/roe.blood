@@ -55,7 +55,7 @@ pub fn parse_url_origin(raw_url: str) -> Option<(str, str, u64)> {
     }
     let auth = rest[0..end]
     let at_pos = try { auth.find("@")? } catch { std.NotFound => 0 }
-    let host_port = if auth.contains("@") { auth[(at_pos + 1)..auth.len()] } else { auth }
+    let host_port = if auth.contains("@") { auth[(at_pos + 1)..auth.len()].clone() } else { auth.clone() }
     if host_port.is_empty() { return .None }
     let default_port: u64 = if scheme == "https" || scheme == "wss" { 443 } else { 80 }
     if host_port.starts_with("[") {
@@ -69,7 +69,7 @@ pub fn parse_url_origin(raw_url: str) -> Option<(str, str, u64)> {
         return .Some((scheme, host, default_port))
     }
     let colon = try { host_port.find(":")? } catch { std.NotFound => {
-        return .Some((scheme, ssn.lib.text.lower(host_port.clone()), default_port))
+        return .Some((scheme, ssn.lib.text.lower(host_port), default_port))
     } }
     let host = ssn.lib.text.lower(host_port[0..colon].clone())
     let p = try { std.num.parse_u64(host_port[(colon + 1)..host_port.len()])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }

@@ -7,7 +7,7 @@ test "bsqlite WAL memory store saves, searches via FTS5, and scores instincts" {
         let db_opt = ssn.lib.memory.open_db(":memory:", true)?
         let .Some(db) = db_opt else { assert false; return }
 
-        let saved = ssn.lib.memory.save_memory(mut db, "mem_test_1", "decision", "project", "Pure Blood Runtime", "Use blood-browser v0.1.12 for loopback E2E testing.", "[\"blood\"]", "antigravity", "2026-12-30T00:00:00Z")
+        let saved = ssn.lib.memory.save_memory(mut db, ssn.lib.memory.NewRecord { id: "mem_test_1", kind: "decision", scope: "project", title: "Pure Blood Runtime", body: "Use blood-browser v0.1.12 for loopback E2E testing.", tags_json: "[\"blood\"]", harness: "antigravity", now_iso: "2026-12-30T00:00:00Z" })
         assert saved is .Ok(_)
 
         let hits = ssn.lib.memory.search_memories(mut db, "blood-browser", "", "", 10)
@@ -17,7 +17,7 @@ test "bsqlite WAL memory store saves, searches via FTS5, and scores instincts" {
         let r1 = ssn.lib.memory.read_memory(mut db, "mem_test_1")
         assert r1 is .Some(_)
 
-        let i1 = ssn.lib.memory.upsert_instinct(mut db, "ins_1", "UI change", "run ssn.e2e.main", "e2e", "confirm", "passed", "2026-12-30T00:00:00Z")
+        let i1 = ssn.lib.memory.upsert_instinct(mut db, ssn.lib.memory.InstinctUpdate { id: "ins_1", trigger: "UI change", action: "run ssn.e2e.main", domain: "e2e", outcome: "confirm", evidence: "passed", now_iso: "2026-12-30T00:00:00Z" })
         assert i1 is .Ok(_)
 
         let doc = ssn.lib.memory.get_memory_doctor(mut db, ":memory:")
@@ -52,7 +52,7 @@ test "memory MCP JSON-RPC handles initialize, tools/list, and tools/call" {
 
 test "pre_tool hook enforces Claude exit 2 vs Antigravity exit 0 JSON protocol" {
     provide { std.sys.Host } {
-        let d_block = ssn.hooks.pre_tool.evaluate_pre_tool("run_command", "", "git push --force origin main", ".")
+        let d_block = ssn.hooks.pre_tool.evaluate_pre_tool(ssn.hooks.pre_tool.EvalInput { tool_name: "run_command", file_path: "", command: "git push --force origin main", root: "." })
         assert d_block.decision == "deny"
 
         let cl = ssn.hooks.pre_tool.format_pre_tool_response(d_block, "claude")
@@ -62,10 +62,10 @@ test "pre_tool hook enforces Claude exit 2 vs Antigravity exit 0 JSON protocol" 
         assert ag.exit_code == 0
         assert ag.stdout.contains("\"decision\":\"deny\"")
 
-        let d_roe = ssn.hooks.pre_tool.evaluate_pre_tool("write_to_file", ".ai/06-roe-scope.md", "", ".", "standard", "build", "pentest")
+        let d_roe = ssn.hooks.pre_tool.evaluate_pre_tool(ssn.hooks.pre_tool.EvalInput { tool_name: "write_to_file", file_path: ".ai/06-roe-scope.md", command: "", root: ".", profile: "standard", mode: "build", role: "pentest" })
         assert d_roe.decision == "deny"
 
-        let d_ok = ssn.hooks.pre_tool.evaluate_pre_tool("run_command", "", "blood check", ".")
+        let d_ok = ssn.hooks.pre_tool.evaluate_pre_tool(ssn.hooks.pre_tool.EvalInput { tool_name: "run_command", file_path: "", command: "blood check", root: "." })
         assert d_ok.decision == "allow"
     }
 }

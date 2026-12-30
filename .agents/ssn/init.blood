@@ -276,7 +276,7 @@ pub fn main() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } 
         let _ = install_pre_commit_hook(".")
     }
     let _ = ssn.lib.roles.apply_roles(".", roles, force)?
-    let comp = match ssn.lib.compiler.compile_harnesses(".", harnesses_csv, stacks_opt, roles_csv, force) {
+    let comp = match ssn.lib.compiler.compile_harnesses(ssn.lib.compiler.TargetSpec { root: ".", harnesses_csv, stacks_opt, roles_csv, force }) {
         .Ok(c) => c
         .Err(m) => fail std.sys.io(std.sys.IoKind.Invalid, m)
     }

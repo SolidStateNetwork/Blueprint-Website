@@ -164,11 +164,22 @@ priv fn render_claude_settings() -> str {
     out
 }
 
+/// Compilation target specification for harness rule/agent generation.
+pub struct TargetSpec {
+    pub root: str
+    pub harnesses_csv: str
+    pub stacks_opt: str
+    pub roles_csv: str
+    pub force: bool = false
+}
+
 /// Compiles 11 subagents, `blood.md` stack rules, and invocation policies across the 5 supported harnesses.
-pub fn compile_harnesses(root: str, harnesses_csv: str, stacks_opt: str, roles_csv: str, force: bool = false) -> Result<CompileResult, str> needs { std.sys.Fs } {
-    let active_h = normalize_harnesses(harnesses_csv)?
-    let selected_s = normalize_stacks(root, stacks_opt)?
-    let active_r = ssn.lib.roles.normalize_roles(roles_csv)?
+pub fn compile_harnesses(spec: TargetSpec) -> Result<CompileResult, str> needs { std.sys.Fs } {
+    let root = spec.root
+    let force = spec.force
+    let active_h = normalize_harnesses(spec.harnesses_csv)?
+    let selected_s = normalize_stacks(root, spec.stacks_opt)?
+    let active_r = ssn.lib.roles.normalize_roles(spec.roles_csv)?
     let user_skills = collect_user_invoked_skills(root)
     let prev_opt = ssn.lib.state.read_install_state(root)
     let prev_files: Vec<ssn.lib.state.ManagedFile> = match prev_opt { .Some(st) => st.files, .None => [] }

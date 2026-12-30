@@ -88,13 +88,15 @@ priv fn is_immutable_path(url_path: str) -> bool {
     clean.starts_with("/_blood/") || clean.starts_with("/fonts/")
 }
 
-priv fn write_response(fd: std.os.Fd, status: str, content_type: str, immutable: bool, send_body: bool, body: [u8]) needs { std.sys.Net } {
+priv fn write_response(fd: std.os.Fd, status: str, content_type: str, immutable: bool, send_body: bool, body: [u8]) needs { std.sys.Net, std.sys.Stdio } {
     let cache = if immutable { "Cache-Control: public, max-age=31536000, immutable\r\n" } else { "" }
     let head = "HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\n${cache}X-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: camera=(), microphone=(), geolocation=()\r\nContent-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'\r\nConnection: close\r\n\r\n"
-    let _ = try std.sys.Net.send(fd, std.bytes.of_str(head))
-    if send_body && body.len() > 0u64 {
-        let _ = try std.sys.Net.send(fd, body)
-    }
+    try {
+        let _ = std.sys.Net.send(fd, std.bytes.of_str(head))?
+        if send_body && body.len() > 0u64 {
+            let _ = std.sys.Net.send(fd, body)?
+        }
+    } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("WARN: response send failed ($status)") }
 }
 
 priv fn parse_ipv4(raw: str) -> std.sys.SocketAddr {
@@ -115,7 +117,7 @@ priv fn make_bind_addr(host: str, port: u16) -> std.sys.SocketAddr {
     }
 }
 
-priv fn run_healthcheck(raw_url: str) -> u8 needs { std.sys.Net, std.sys.Stdio } {
+priv fn run_healthcheck(raw_url: str) -> u8 needs { std.sys.Net } {
     let no_scheme = if raw_url.starts_with("http://") { raw_url[7..raw_url.len()].clone() } else { raw_url.clone() }
     let slash = match try no_scheme.find("/") { .Ok(i) => i, .Err(_) => no_scheme.len() }
     let host_port = no_scheme[0..slash].clone()
@@ -131,10 +133,14 @@ priv fn run_healthcheck(raw_url: str) -> u8 needs { std.sys.Net, std.sys.Stdio }
     let fd_res = try std.sys.Net.connect(addr, .None)
     let .Ok(fd) = fd_res else { return 1u8 }
     let req = "GET $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n\r\n"
-    let _ = try std.sys.Net.send(fd, std.bytes.of_str(req))
     let buf = std.bytes.Bytes.new()
-    let _: Option<u64> = try std.sys.Net.recv_upto(fd, mut buf, 4096u64)
+    let io_ok = try {
+        let _ = std.sys.Net.send(fd, std.bytes.of_str(req))?
+        let _ = std.sys.Net.recv_upto(fd, mut buf, 4096u64)?
+        true
+    } catch { std.sys.IoError { .. } => false }
     std.sys.Net.close_quiet(move fd)
+    if !io_ok { return 1u8 }
     let txt = buf.to_str() ?? ""
     if txt.starts_with("HTTP/1.1 200") || txt.starts_with("HTTP/1.0 200") { 0u8 } else { 1u8 }
 }
@@ -181,16 +187,30 @@ pub fn main() -> u8 {
             }
         }
         let bound_port = match try std.sys.Net.local_port(listener) { .Ok(p) => p, .Err(_) => port }
-        if !port_file.is_empty() {
-            let _ = try std.sys.write_text(port_file, "$bound_port\n")
+        let ready_ok = try {
+            if !port_file.is_empty() {
+                std.sys.write_text(port_file, "$bound_port\n")?
+            }
+            std.sys.Stdio.write_out(std.bytes.of_str("PORT:$bound_port\n"))?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if !ready_ok {
+            std.sys.Net.close_quiet(move listener)
+            return 1u8
         }
-        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("PORT:$bound_port\n"))
         let buf = std.bytes.Bytes.new()
         loop {
             let conn_res: Option<std.os.Fd> = try std.sys.Net.accept(listener)
             let .Some(conn) = conn_res else { break () }
             buf.clear()
-            let _: Option<u64> = try std.sys.Net.recv_upto(conn, mut buf, 16384u64)
+            let read_ok = try {
+                let _ = std.sys.Net.recv_upto(conn, mut buf, 16384u64)?
+                true
+            } catch { std.sys.IoError { .. } => false }
+            if !read_ok {
+                std.sys.Net.close_quiet(move conn)
+                continue
+            }
             let req_text = buf.to_str() ?? ""
             let (method, req_path) = parse_request_line(req_text)
             let send_body = method != "HEAD"

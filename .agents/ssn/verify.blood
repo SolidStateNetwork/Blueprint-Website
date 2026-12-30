@@ -181,7 +181,8 @@ pub fn run_governance_checks(root: str) -> GovernanceReport needs { std.sys.Fs, 
         let is_blood = ext == ".blood"
         let is_code = is_in_list(CODE_EXTS, ext)
         let limit = if is_blood { 300 } else { file_limit }
-        let hyg = ssn.lib.shield_text.scan_text_hygiene(content, is_md, is_code, is_blood, limit)
+        let hyg_kind: ssn.lib.shield_text.HygieneKind = if is_blood { .Blood } else if is_code { .Code } else if is_md { .Markdown } else { .Plain }
+        let hyg = ssn.lib.shield_text.scan_text_hygiene(content, hyg_kind, limit)
         let is_self_test = rel == ".agents/ssn/tests/governance_shield_tests.blood" || rel == ".agents/ssn/tests/memory_hooks_tests.blood" || rel == ".agents/ssn/tests/roles_expansion_tests.blood"
         for e in hyg.errors {
             if is_self_test && (e.contains("secret") || e.contains("Unsafe Unicode") || e.contains("CJK") || e.contains("conflict") || e.contains("Personal filesystem") || e.contains("stub") || e.contains("probe") || e.contains("unsafe keyword") || e.contains("block comment")) {
@@ -192,7 +193,7 @@ pub fn run_governance_checks(root: str) -> GovernanceReport needs { std.sys.Fs, 
         }
         for w in hyg.warnings { warnings += 1; messages.push("WARN: ${rel}: ${w}") }
         if is_md {
-            absorb(ssn.lib.shield_config.audit_markdown_safety(root, full, rel, content), mut errors, mut warnings, mut messages)
+            absorb(ssn.lib.shield_config.audit_markdown_safety(ssn.lib.shield_config.MarkdownDoc { root: root.clone(), full_path: full, rel_path: rel.clone(), content }), mut errors, mut warnings, mut messages)
         }
     }
 

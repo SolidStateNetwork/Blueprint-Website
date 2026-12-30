@@ -3,22 +3,27 @@
 
 namespace site
 
-pub fn render_not_found_page(cfg: SiteConfig, css_href: str) -> str {
-    let body = std.bytes.Bytes.with_capacity(512)
-    body.push_str("<section class=\"site-container-narrow site-not-found\">\n")
-    body.push_str("  <p class=\"site-eyebrow\">404</p>\n")
-    body.push_str("  <h1>Seite nicht gefunden</h1>\n")
-    body.push_str("  <p class=\"site-card-text\">Die angeforderte Adresse existiert nicht oder wurde verschoben.</p>\n")
-    body.push_str("  <div class=\"site-actions site-actions-center\">\n")
-    body.push_str("    <a href=\"/\" class=\"site-btn-primary\">Zur Startseite</a>\n")
-    body.push_str("  </div>\n</section>\n")
+pub fn render_not_found_page(config: Config, css_href: str) -> str {
     let meta = PageMeta {
         title: "Seite nicht gefunden",
         description: "Die angeforderte Adresse existiert nicht oder wurde verschoben.",
         pathname: "/404",
         css_href: css_href.clone(),
-        locale: cfg.locale.clone(),
+        locale: config.locale.clone(),
         noindex: true,
     }
-    render_layout(cfg, meta, body.into_str_lossy())
+    let b = html.Buffer.with_capacity(1024)
+    write_layout(mut b, config, meta) { mn =>
+        mn.element_with("section", { t => t.attr("class", "site-container-narrow site-not-found") }) { sec =>
+            sec.element_with("p", { t => t.attr("class", "site-eyebrow") }) { p => p.text("404") }
+            sec.element_with("h1", { _t => }) { h => h.text("Seite nicht gefunden") }
+            sec.element_with("p", { t => t.attr("class", "site-card-text") }) { p =>
+                p.text("Die angeforderte Adresse existiert nicht oder wurde verschoben.")
+            }
+            sec.element_with("div", { t => t.attr("class", "site-actions site-actions-center") }) { act =>
+                write_button_link(mut act, "/", "Zur Startseite", ButtonOptions { kind: .Primary })
+            }
+        }
+    }
+    b.finish().into_str()
 }

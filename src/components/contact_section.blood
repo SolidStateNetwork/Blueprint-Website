@@ -3,10 +3,10 @@
 
 namespace site
 
-/// Renders the DSGVO-friendly contact section using zero-JS HTML semantics.
-pub fn render_contact_section(cfg: SiteConfig, id: str) -> str {
-    let du = is_informal(cfg)
-    let has_form = !cfg.formEndpoint.trim().is_empty()
+/// Writes the DSGVO-friendly contact section into `b` using zero-JS HTML semantics.
+pub fn write_contact_section(mut b: html.Buffer, config: Config, id: str) {
+    let du = is_informal(config)
+    let has_form = !config.formEndpoint.trim().is_empty()
     let lead = if has_form {
         if du { "Sende uns dein Anliegen über das Formular oder kontaktiere uns direkt per E-Mail." }
         else { "Senden Sie uns Ihr Anliegen über das Formular oder kontaktieren Sie uns direkt per E-Mail." }
@@ -15,48 +15,123 @@ pub fn render_contact_section(cfg: SiteConfig, id: str) -> str {
         else { "Schreiben Sie uns direkt per E-Mail – ganz ohne Tracking oder externe Formulare." }
     }
     let grid_cls = if has_form { "site-contact-grid site-contact-grid-with-form" } else { "site-contact-grid" }
-    let out = std.bytes.Bytes.with_capacity(1536)
-    out.push_str("<section id=\"${esc_attr(id)}\" class=\"site-section site-section-surface\">\n")
-    out.push_str("  <div class=\"site-container\">\n    <div class=\"$grid_cls\">\n")
-    out.push_str("      <div class=\"site-contact-info\">\n")
-    out.push_str("        <h2 class=\"text-fluid-section\">Kontakt</h2>\n")
-    out.push_str("        <p class=\"site-card-text\">${esc(lead)}</p>\n")
-    out.push_str("        <div data-contact-card class=\"site-contact-card\">\n")
-    out.push_str("          <p class=\"site-eyebrow-muted\">E-Mail</p>\n")
-    out.push_str("          <p class=\"site-contact-value\">${esc(cfg.contactEmail)}</p>\n")
-    if sanitize_tel_href(cfg.legal.phone) is .Some(tel_href) {
-        out.push_str("          <div class=\"site-contact-phone\">\n")
-        out.push_str("            <p class=\"site-eyebrow-muted\">Telefon</p>\n")
-        out.push_str("            <a href=\"${esc_attr(safe_url(tel_href))}\" class=\"site-contact-tel\">${esc(cfg.legal.phone)}</a>\n")
-        out.push_str("          </div>\n")
+    write_section(mut b, SectionOptions { id: id.clone(), surface: true, narrow: false }) { sec =>
+        sec.element_with("div", { t => t.attr("class", grid_cls) }) { grid =>
+            grid.element_with("div", { t => t.attr("class", "site-contact-info") }) { info =>
+                info.element_with("h2", { t => t.attr("class", "text-fluid-section") }) { h => h.text("Kontakt") }
+                info.element_with("p", { t => t.attr("class", "site-card-text") }) { p => p.text(lead) }
+                info.element_with("div", { t => t.attr("data-contact-card", ""); t.attr("class", "site-contact-card") }) { card =>
+                    card.element_with("p", { t => t.attr("class", "site-eyebrow-muted") }) { p => p.text("E-Mail") }
+                    card.element_with("p", { t => t.attr("class", "site-contact-value") }) { p => p.text(config.contactEmail) }
+                    if sanitize_tel_href(config.legal.phone) is .Some(tel_href) {
+                        card.element_with("div", { t => t.attr("class", "site-contact-phone") }) { ph =>
+                            ph.element_with("p", { t => t.attr("class", "site-eyebrow-muted") }) { p => p.text("Telefon") }
+                            ph.element_with("a", { t => t.attr("href", safe_url(tel_href)); t.attr("class", "site-contact-tel") }) { a =>
+                                a.text(config.legal.phone)
+                            }
+                        }
+                    }
+                    card.element_with("div", { t => t.attr("class", "site-actions") }) { act =>
+                        write_button_link(mut act, "mailto:${config.contactEmail}", "E-Mail schreiben", ButtonOptions { kind: .Primary })
+                        write_button_link(mut act, "/datenschutz", "Datenschutzhinweise", ButtonOptions { kind: .Secondary })
+                    }
+                }
+            }
+            if has_form {
+                write_contact_form(mut grid, config, id, du)
+            }
+            if !config.mapEmbedUrl.trim().is_empty() {
+                write_consent_embed(mut grid, config, ConsentEmbed {
+                    frame_id: "$id-map",
+                    src: config.mapEmbedUrl.clone(),
+                    title: "Standortkarte",
+                    provider_name: config.mapEmbedProvider.clone(),
+                })
+            }
+        }
     }
-    out.push_str("          <div class=\"site-actions\">\n")
-    out.push_str("            <a href=\"${esc_attr(safe_url("mailto:${cfg.contactEmail}"))}\" class=\"site-btn-primary\">E-Mail schreiben</a>\n")
-    out.push_str("            <a href=\"/datenschutz\" class=\"site-btn-secondary\">Datenschutzhinweise</a>\n")
-    out.push_str("          </div>\n")
-    out.push_str("        </div>\n      </div>\n")
-    if has_form {
-        out.push_str(render_contact_form(cfg, id, du))
-    }
-    if !cfg.mapEmbedUrl.trim().is_empty() {
-        out.push_str(render_consent_embed(cfg, "${id}-map", cfg.mapEmbedUrl, "Standortkarte", cfg.mapEmbedProvider, "16 / 9", "fullscreen"))
-    }
-    out.push_str("    </div>\n  </div>\n</section>\n")
-    out.into_str_lossy()
 }
 
-priv fn render_contact_form(cfg: SiteConfig, id: str, du: bool) -> str {
+priv struct ContactField {
+    field_id: str
+    name: str
+    kind: str
+    label: str
+    autocomplete: str
+}
+
+priv fn write_contact_field(mut b: html.Buffer, field: ContactField) {
+    b.element_with("div", { _t => }) { wrap =>
+        wrap.element_with("label", { t => t.attr("for", field.field_id); t.attr("class", "site-label") }) { lb => lb.text(field.label) }
+        wrap.void_element_with("input", { t =>
+            t.attr("id", field.field_id)
+            t.attr("name", field.name)
+            t.attr("type", field.kind)
+            t.flag("required")
+            t.attr("autocomplete", field.autocomplete)
+            t.attr("class", "site-input")
+        })
+    }
+}
+
+priv fn write_contact_form(mut b: html.Buffer, cfg: Config, id: str, du: bool) {
     let name_lbl = if du { "Dein Name" } else { "Ihr Name" }
     let mail_lbl = if du { "Deine E-Mail-Adresse" } else { "Ihre E-Mail-Adresse" }
     let msg_lbl = if du { "Deine Nachricht" } else { "Ihre Nachricht" }
-    let out = std.bytes.Bytes.with_capacity(1024)
-    out.push_str("      <form method=\"POST\" action=\"${esc_attr(safe_url(cfg.formEndpoint))}\" data-contact-form class=\"site-form\">\n")
-    out.push_str("        <div class=\"site-honeypot\" aria-hidden=\"true\"><label>Website<input type=\"text\" name=\"website_url\" tabindex=\"-1\" autocomplete=\"off\"></label></div>\n")
-    out.push_str("        <div><label for=\"${esc_attr(id)}-name\" class=\"site-label\">${esc(name_lbl)}</label><input id=\"${esc_attr(id)}-name\" name=\"name\" type=\"text\" required autocomplete=\"name\" class=\"site-input\"></div>\n")
-    out.push_str("        <div><label for=\"${esc_attr(id)}-email\" class=\"site-label\">${esc(mail_lbl)}</label><input id=\"${esc_attr(id)}-email\" name=\"email\" type=\"email\" required autocomplete=\"email\" class=\"site-input\"></div>\n")
-    out.push_str("        <div><label for=\"${esc_attr(id)}-message\" class=\"site-label\">${esc(msg_lbl)}</label><textarea id=\"${esc_attr(id)}-message\" name=\"message\" rows=\"4\" required class=\"site-textarea\"></textarea></div>\n")
-    out.push_str("        <label class=\"site-checkbox-row\"><input type=\"checkbox\" name=\"privacy_accepted\" value=\"true\" required><span>Ich habe die <a href=\"/datenschutz\">Datenschutzerklärung</a> gelesen und stimme der Verarbeitung meiner Anfrage zu.</span></label>\n")
-    out.push_str("        <div class=\"site-actions\"><button type=\"submit\" class=\"site-btn-primary\">Nachricht senden</button></div>\n")
-    out.push_str("      </form>\n")
-    out.into_str_lossy()
+    b.element_with("form", { t =>
+        t.attr("method", "POST")
+        t.attr("action", safe_url(cfg.formEndpoint))
+        t.attr("data-contact-form", "")
+        t.attr("class", "site-form")
+    }) { f =>
+        f.element_with("div", { t => t.attr("class", "site-honeypot"); t.attr("aria-hidden", "true") }) { hp =>
+            hp.element_with("label", { _t => }) { lb =>
+                lb.text("Website")
+                lb.void_element_with("input", { t =>
+                    t.attr("type", "text")
+                    t.attr("name", "website_url")
+                    t.attr("tabindex", "-1")
+                    t.attr("autocomplete", "off")
+                })
+            }
+        }
+        write_contact_field(mut f, ContactField { field_id: "$id-name", name: "name", kind: "text", label: name_lbl.clone(), autocomplete: "name" })
+        write_contact_field(mut f, ContactField { field_id: "$id-email", name: "email", kind: "email", label: mail_lbl.clone(), autocomplete: "email" })
+        f.element_with("div", { _t => }) { wrap =>
+            let msg_id = "$id-message"
+            wrap.element_with("label", { t => t.attr("for", msg_id); t.attr("class", "site-label") }) { lb => lb.text(msg_lbl) }
+            wrap.element_with("textarea", { t =>
+                t.attr("id", msg_id)
+                t.attr("name", "message")
+                t.attr("rows", "4")
+                t.flag("required")
+                t.attr("class", "site-textarea")
+            }) { _ta => }
+        }
+        f.element_with("label", { t => t.attr("class", "site-checkbox-row") }) { cb =>
+            cb.void_element_with("input", { t =>
+                t.attr("type", "checkbox")
+                t.attr("name", "privacy_accepted")
+                t.attr("value", "true")
+                t.flag("required")
+            })
+            cb.element_with("span", { _t => }) { sp =>
+                sp.text("Ich habe die ")
+                sp.element_with("a", { t => t.attr("href", "/datenschutz") }) { a => a.text("Datenschutzerklärung") }
+                sp.text(" gelesen und stimme der Verarbeitung meiner Anfrage zu.")
+            }
+        }
+        f.element_with("div", { t => t.attr("class", "site-actions") }) { act =>
+            act.element_with("button", { t => t.attr("type", "submit"); t.attr("class", "site-btn-primary") }) { btn =>
+                btn.text("Nachricht senden")
+            }
+        }
+    }
+}
+
+/// Renders the contact section to an owned HTML string.
+priv fn render_contact_section(cfg: Config, id: str) -> str {
+    let b = html.Buffer.with_capacity(1536)
+    write_contact_section(mut b, cfg, id)
+    b.finish().into_str()
 }

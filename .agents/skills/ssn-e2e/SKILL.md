@@ -5,7 +5,7 @@ license: MIT
 ---
 # SSN Pure-Blood E2E Browser Testing (`blood-browser`)
 
-Use this skill for Playwright-style end-to-end (E2E) browser tests, form flows, accessibility-tree verification, and headless screenshots using **`blood-browser` (`v0.1.12`)** directly from Blood — zero Node.js, zero `playwright-core`, zero blood-browser, and zero `.js` test files.
+Use this skill to verify login form flows, accessibility tree snapshot assertions, and headless screenshot capture end to end (E2E) in **`blood-browser` (`v0.1.12`)** directly from Blood — zero Node.js, zero `playwright-core`, zero Chrome/Chromium, and zero `.js` test files.
 
 ## 1. Security & Isolation Rules
 
@@ -27,11 +27,12 @@ Drive stateful multi-step flows directly from `blood test` using ARIA role/name 
 
 ```blood
 let sess = ssn.lib.browser.Session.open_loopback("http://127.0.0.1:18080", 1280, 800)?
-defer sess.close_quiet()
+defer sess.close()
 sess.goto("http://127.0.0.1:18080/")?
 sess.fill_role("textbox", "Email", "ada@solidstate.network")?
 sess.click_role("button", "Continue")?
 sess.wait_role("heading", "Workspace Ready", 5_000)?
+let tree = sess.a11y_tree()?
 sess.expect_text("#status-badge", "Active")?
 sess.screenshot_png(".ai/.local/shots/dashboard.png")?
 ```

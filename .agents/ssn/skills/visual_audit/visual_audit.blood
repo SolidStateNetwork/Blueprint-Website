@@ -56,7 +56,11 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.St
     if flag_val(args, "--fg") is .Some(fg_hex) {
         let bg_hex = flag_val(args, "--bg") ?? "#0b0f14"
         let pass_aa = passes_wcag_aa(fg_hex, bg_hex, has_flag(args, "--large-text"))
-        std.sys.Stdio.write_out("{\"ok\":${if pass_aa { "true" } else { "false" }},\"fg\":${ssn.lib.text.json_quote(fg_hex)},\"bg\":${ssn.lib.text.json_quote(bg_hex)}}\n")?
+        let ratio = match (parse_hex_color(fg_hex), parse_hex_color(bg_hex)) {
+            (.Some(fg), .Some(bg)) => contrast_ratio(fg, bg),
+            _ => 0.0,
+        }
+        std.sys.Stdio.write_out("{\"ok\":${if pass_aa { "true" } else { "false" }},\"ratio\":${std.text.show<f64>(ratio)},\"fg\":${ssn.lib.text.json_quote(fg_hex)},\"bg\":${ssn.lib.text.json_quote(bg_hex)}}\n")?
         return if pass_aa { 0 } else { 1 }
     }
     if has_flag(args, "--showcase") {
@@ -65,7 +69,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.St
         let shot = std.path.join(out_dir, "showcase.png")
         if !dry_run {
             std.sys.Fs.make_dir_all(out_dir)?
-            let sr = render_showcase_png(title, sub, shot)
+            let sr = render_showcase_png(ShowcaseCard { title, subtitle: sub }, shot)
             if !sr.ok {
                 std.sys.Stdio.eprintln("Showcase render failed: ${sr.stderr}")
                 return 1
