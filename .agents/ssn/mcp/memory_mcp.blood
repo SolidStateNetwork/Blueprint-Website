@@ -47,7 +47,7 @@ priv fn field_u64(cur: std.json.Cursor, key: str, fallback: u64) -> u64 {
     try { c.as_u64()? } catch { std.json.Bad { .. } => fallback }
 }
 
-priv fn record_to_json(r: ssn.lib.memory.MemoryRecord) -> str {
+priv fn record_to_json(r: ssn.lib.memory.Record) -> str {
     "{\"id\":${ssn.lib.text.json_quote(r.id)},\"kind\":${ssn.lib.text.json_quote(r.kind)},\"scope\":${ssn.lib.text.json_quote(r.scope)},\"title\":${ssn.lib.text.json_quote(r.title)},\"body\":${ssn.lib.text.json_quote(r.body)},\"tags\":${r.tags_json},\"sourceHarness\":${ssn.lib.text.json_quote(r.source_harness)},\"status\":${ssn.lib.text.json_quote(r.status)}}"
 }
 
@@ -115,7 +115,7 @@ priv fn run_tool(tname: str, args_opt: Option<std.json.Cursor>, root: str, harne
         let scope = field_str(a, "scope", "project")
         let title = field_str(a, "title")
         let body = field_str(a, "body")
-        match ssn.lib.memory.save_memory(mut db, mid, kind, scope, title, body, "[]", harness, "2026-12-30T00:00:00Z") {
+        match ssn.lib.memory.save_memory(mut db, ssn.lib.memory.NewRecord { id: mid, kind, scope, title, body, tags_json: "[]", harness: harness.clone(), now_iso: "2026-12-30T00:00:00Z" }) {
             .Ok(rec) => tool_result("{\"memory\":${record_to_json(rec)}}")
             .Err(m) => tool_result("{\"error\":${ssn.lib.text.json_quote(m)}}", true)
         }
@@ -137,7 +137,7 @@ priv fn run_tool(tname: str, args_opt: Option<std.json.Cursor>, root: str, harne
         }
     } else if tname == "instinct_upsert" {
         let .Some(a) = args_opt else { db.close(); return tool_result("{\"error\":\"Missing arguments\"}", true) }
-        match ssn.lib.memory.upsert_instinct(mut db, field_str(a, "id"), field_str(a, "trigger"), field_str(a, "action"), field_str(a, "domain", "general"), field_str(a, "outcome", "confirm"), field_str(a, "evidence"), "2026-12-30T00:00:00Z") {
+        match ssn.lib.memory.upsert_instinct(mut db, ssn.lib.memory.InstinctUpdate { id: field_str(a, "id"), trigger: field_str(a, "trigger"), action: field_str(a, "action"), domain: field_str(a, "domain", "general"), outcome: field_str(a, "outcome", "confirm"), evidence: field_str(a, "evidence"), now_iso: "2026-12-30T00:00:00Z" }) {
             .Ok(ins) => tool_result("{\"instinct\":{\"id\":${ssn.lib.text.json_quote(ins.id)},\"confidence\":${std.text.show<f64>(ins.confidence)}}}")
             .Err(m) => tool_result("{\"error\":${ssn.lib.text.json_quote(m)}}", true)
         }

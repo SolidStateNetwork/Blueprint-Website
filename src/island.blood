@@ -4,18 +4,58 @@
 namespace site
 
 /// Freestanding interactive UI state model (compatible with `wasm32-unknown-unknown` islands).
+@derive(Copy, Eq, Hash, Show)
 pub enum NavState {
     Closed
     Open
 }
 
 /// 2-click DSGVO external embed consent state.
+@derive(Copy, Eq, Hash, Show)
 pub enum ConsentState {
     Blocked
     Granted
 }
 
+/// Canonical 4-state view phase aligned with `UX.md` Section 6.
+@derive(Copy, Eq, Hash, Show)
+pub enum ViewPhase {
+    Loading
+    Empty
+    Error
+    Populated
+}
+
+/// Complete freestanding UI state verified by `pkg/verify`.
+@derive(Copy, Eq, Hash, Show)
+pub struct IslandState {
+    pub nav: NavState = .Closed
+    pub embed: ConsentState = .Blocked
+    pub embed_clicks: u8 = 0u8
+    pub form_phase: ViewPhase = .Populated
+    pub has_draft: bool = false
+    pub open_faq: i64 = -1
+}
+
+/// Discrete user/system events driving `step_island`.
+@derive(Copy, Eq, Hash, Show)
+pub enum IslandAction {
+    ToggleNav
+    EscapeKey
+    FollowNavLink
+    OpenEmbedDisclosure
+    LoadExternalEmbed
+    EditDraft
+    ClearDraft
+    SubmitForm
+    ReplyOk
+    ReplyErr
+    RecoverViaMail
+    ToggleFaq(i64)
+}
+
 /// Pure transition: toggles mobile navigation disclosure state.
+@budget(max_heap_allocs: 0)
 pub fn toggle_nav(state: NavState) -> NavState {
     match state {
         .Closed => .Open,
@@ -24,29 +64,96 @@ pub fn toggle_nav(state: NavState) -> NavState {
 }
 
 /// Pure transition: closes navigation on Escape or link activation.
+@budget(max_heap_allocs: 0)
 pub fn close_nav() -> NavState {
     .Closed
 }
 
 /// Pure transition: explicit user opt-in unlocks an external embed.
+@budget(max_heap_allocs: 0)
 pub fn grant_consent(state: ConsentState) -> ConsentState {
     let _ = state
     .Granted
 }
 
 /// Pure transition: returns whether a FAQ panel index is currently expanded.
+@budget(max_heap_allocs: 0)
 pub fn toggle_faq_index(open_idx: i64, clicked_idx: i64) -> i64 {
     if open_idx == clicked_idx { -1 } else { clicked_idx }
 }
 
+/// Pure, zero-allocation state machine step verified exhaustively by `pkg/verify`.
+@budget(max_heap_allocs: 0)
+pub fn step_island(state: IslandState, action: IslandAction) -> Option<IslandState> {
+    match action {
+        .ToggleNav => .Some(IslandState { nav: toggle_nav(state.nav), ..state }),
+        .EscapeKey => {
+            if state.nav is .Open { .Some(IslandState { nav: close_nav(), ..state }) } else { .None }
+        },
+        .FollowNavLink => {
+            if state.nav is .Open { .Some(IslandState { nav: close_nav(), ..state }) } else { .None }
+        },
+        .OpenEmbedDisclosure => {
+            if state.embed_clicks == 0u8 {
+                .Some(IslandState { embed_clicks: 1u8, ..state })
+            } else { .None }
+        },
+        .LoadExternalEmbed => {
+            if state.embed_clicks >= 1u8 && state.embed is .Blocked {
+                .Some(IslandState { embed: grant_consent(state.embed), embed_clicks: 2u8, ..state })
+            } else { .None }
+        },
+        .EditDraft => {
+            if state.form_phase is .Loading { .None }
+            else { .Some(IslandState { has_draft: true, form_phase: .Populated, ..state }) }
+        },
+        .ClearDraft => {
+            if state.form_phase is .Loading || !state.has_draft { .None }
+            else { .Some(IslandState { has_draft: false, form_phase: .Empty, ..state }) }
+        },
+        .SubmitForm => {
+            if state.has_draft && !(state.form_phase is .Loading) {
+                .Some(IslandState { form_phase: .Loading, ..state })
+            } else { .None }
+        },
+        .ReplyOk => {
+            if state.form_phase is .Loading {
+                .Some(IslandState { form_phase: .Populated, has_draft: false, ..state })
+            } else { .None }
+        },
+        .ReplyErr => {
+            if state.form_phase is .Loading {
+                // Keep user input intact on delivery failure for retry or direct mail fallback.
+                .Some(IslandState { form_phase: .Error, ..state })
+            } else { .None }
+        },
+        .RecoverViaMail => {
+            if state.form_phase is .Error {
+                .Some(IslandState { form_phase: .Populated, ..state })
+            } else { .None }
+        },
+        .ToggleFaq(idx) => {
+            if idx >= 0 && idx < 2 {
+                .Some(IslandState { open_faq: toggle_faq_index(state.open_faq, idx), ..state })
+            } else { .None }
+        },
+    }
+}
+
 /// Deterministic numeric ABI export suitable for freestanding `wasm32-unknown-unknown` builds.
+@budget(max_heap_allocs: 0)
 pub fn island_toggle_flag(current: i32) -> i32 {
     if current == 0 { 1 } else { 0 }
 }
 
 /// Build-time self-check verifying all freestanding `wasm32` island transitions.
+@budget(max_heap_allocs: 0)
 pub fn island_state_selftest() -> bool {
-    (toggle_nav(.Closed) is .Open)
+    let s0 = IslandState {}
+    let embed_blocked_first = step_island(s0, .LoadExternalEmbed) is .None
+    let form_ok = step_island(s0, .EditDraft) is .Some(_)
+    embed_blocked_first && form_ok
+        && (toggle_nav(.Closed) is .Open)
         && (toggle_nav(.Open) is .Closed)
         && (close_nav() is .Closed)
         && (grant_consent(.Blocked) is .Granted)

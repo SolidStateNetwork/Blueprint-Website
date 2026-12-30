@@ -62,7 +62,7 @@ pub fn run_board_audit(root: str) -> BoardReport needs { std.sys.Fs, std.sys.Pro
     for rel in md_files {
         let full = std.path.join(root, rel)
         let .Some(body) = ssn.lib.fs.read_text_safe(full) else { continue }
-        let res = ssn.lib.shield_config.audit_markdown_safety(root, full, rel, body)
+        let res = ssn.lib.shield_config.audit_markdown_safety(ssn.lib.shield_config.MarkdownDoc { root: root.clone(), full_path: full, rel_path: rel.clone(), content: body })
         for e in res.errors { errors.push("${rel}: ${e}") }
         for w in res.warnings { warnings.push("${rel}: ${w}") }
     }

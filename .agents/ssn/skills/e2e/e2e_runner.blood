@@ -110,7 +110,7 @@ pub fn run_spec_on_url(url: str, spec_json: str, width: u64 = 1280, height: u64 
     StepReport { ok: failed.is_empty(), steps_run, failed_step: failed, message: msg, trace_lines: trace }
 }
 
-priv fn run_one_step(mut sess: ssn.lib.browser.Session, action: str, c: std.json.Cursor, shots_dir: str, mut trace: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run_one_step(mut sess: ssn.lib.browser.Session, action: str, c: std.json.Cursor, shots_dir: str, mut trace: Vec<str>) -> bool {
     let sel = cur_str(c, "selector")
     let role = cur_str(c, "role")
     let name = cur_str(c, "name")
@@ -119,37 +119,37 @@ priv fn run_one_step(mut sess: ssn.lib.browser.Session, action: str, c: std.json
     let timeout = cur_u64(c, "timeoutMs", 5_000)
     if action == "goto" {
         let target = cur_str(c, "url")
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.goto(target)?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.goto(target)?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("goto ${target} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok
     }
     if action == "fill_role" {
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.fill_role(role, name, value)?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.fill_role(role, name, value)?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("fill_role ${role} ${name} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok
     }
     if action == "fill" {
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.fill(sel, value)?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.fill(sel, value)?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("fill ${sel} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok
     }
     if action == "click_role" {
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.click_role(role, name)?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.click_role(role, name)?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("click_role ${role} ${name} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok
     }
     if action == "click" {
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.click(sel)?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.click(sel)?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("click ${sel} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok
     }
     if action == "wait_role" {
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.wait_role(role, name, timeout)?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.wait_role(role, name, timeout)?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("wait_role ${role} ${name} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok
@@ -163,7 +163,7 @@ priv fn run_one_step(mut sess: ssn.lib.browser.Session, action: str, c: std.json
         return ok
     }
     if action == "a11y_tree" {
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.a11y_tree()?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.a11y_tree()?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("a11y_tree -> len=${ssn.lib.text.u64_str(r.text.len())}")
         return r.ok
@@ -171,7 +171,7 @@ priv fn run_one_step(mut sess: ssn.lib.browser.Session, action: str, c: std.json
     if action == "screenshot" {
         let out_name = if value.is_empty() { "step.png" } else { value }
         let out_path = if shots_dir.is_empty() { out_name } else { std.path.join(shots_dir, out_name) }
-        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.call_tool("screenshot", "{\"path\":${ssn.lib.text.json_quote(out_path)}}")?) } catch { std.sys.IoError { .. } => .None }
+        let r_opt: Option<ssn.lib.browser.Reply> = try { .Some(sess.call_tool("screenshot", "{\"path\":${ssn.lib.text.json_quote(out_path)}}")?) } catch { std.sys.IoError { .. } => .None }
         let .Some(r) = r_opt else { return false }
         trace.push("screenshot ${out_path} -> ok=${if r.ok { "true" } else { "false" }}")
         return r.ok

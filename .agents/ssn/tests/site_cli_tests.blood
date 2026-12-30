@@ -10,9 +10,9 @@ test "site verify_tokens passes on Pure-Blood Blueprint-Website src/" {
 }
 
 test "site kickoff renders valid Pure-Blood site_data source" {
-    let src = ssn.site.kickoff.render_site_data_blood(
-        "Muster & Co", "MC", "Klare Lösungen.", "https://muster.example", "Sie", "kontakt@muster.example",
-    )
+    let src = ssn.site.kickoff.render_site_data_blood(ssn.site.kickoff.BrandSeed {
+        name: "Muster & Co", mark: "MC", tagline: "Klare Lösungen.", domain: "https://muster.example", register: "Sie", email: "kontakt@muster.example",
+    })
     assert src.contains("namespace site")
     assert src.contains("Muster & Co")
     assert src.contains("addressRegister: \"Sie\"")

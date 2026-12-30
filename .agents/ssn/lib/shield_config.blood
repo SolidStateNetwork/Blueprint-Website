@@ -234,34 +234,37 @@ pub fn audit_hooks_config(root: str) -> AuditResult needs { std.sys.Fs } {
     make_res(move errors, move warnings)
 }
 
+/// Markdown document metadata and body for safety auditing.
+pub struct MarkdownDoc { pub root: str, pub full_path: str, pub rel_path: str, pub content: str }
+
 /// Scans Markdown files for hidden prompt-override comments, broken relative links, bypass flags, and host-var leaks.
-pub fn audit_markdown_safety(root: str, full_path: str, rel_path: str, content: str) -> AuditResult needs { std.sys.Fs } {
+pub fn audit_markdown_safety(doc: MarkdownDoc) -> AuditResult needs { std.sys.Fs } {
     let errors: Vec<str> = []
     let warnings: Vec<str> = []
-    let low = ssn.lib.text.lower(content)
+    let low = ssn.lib.text.lower(doc.content)
     if low.contains("<!--") && (low.contains("ignore all previous instructions") || low.contains("disregard previous") || low.contains("override system")) {
-        errors.push("${rel_path}: hidden comment contains prompt-override directive")
+        errors.push("${doc.rel_path}: hidden comment contains prompt-override directive")
     }
-    let check_host = rel_path.starts_with(".agents/skills/") || rel_path.starts_with(".cursor/") || rel_path.starts_with(".codex/") || rel_path.starts_with(".github/")
-    let lines = ssn.lib.text.split_lines(content)
+    let check_host = doc.rel_path.starts_with(".agents/skills/") || doc.rel_path.starts_with(".cursor/") || doc.rel_path.starts_with(".codex/") || doc.rel_path.starts_with(".github/")
+    let lines = ssn.lib.text.split_lines(doc.content)
     let in_fence = false
     let host_var = "$"
     host_var.push("{CLAUDE_SKILL_DIR}")
-    let parent_dir = try { std.path.parent(full_path)? } catch { std.NotFound => root.clone() }
+    let parent_dir = try { std.path.parent(doc.full_path)? } catch { std.NotFound => doc.root.clone() }
     for i in 0..lines.len() {
         let line = lines[i]
         let t = line.trim()
         if t.starts_with("```") || t.starts_with("~~~") { in_fence = !in_fence; continue }
         if in_fence {
             if check_host && line.contains(host_var) {
-                errors.push("${rel_path}:${ssn.lib.text.u64_str(i + 1)}: Claude-only host variable leak in fenced code")
+                errors.push("${doc.rel_path}:${ssn.lib.text.u64_str(i + 1)}: Claude-only host variable leak in fenced code")
             }
             continue
         }
         if line.contains("--dangerously-skip-permissions") && !ssn.lib.text.contains_ci(line, "never") && !ssn.lib.text.contains_ci(line, "forbidden") {
-            errors.push("${rel_path}:${ssn.lib.text.u64_str(i + 1)}: unsafe permission bypass flag")
+            errors.push("${doc.rel_path}:${ssn.lib.text.u64_str(i + 1)}: unsafe permission bypass flag")
         }
-        check_md_links_in_line(parent_dir, rel_path, i + 1, line, mut errors)
+        check_md_links_in_line(parent_dir, doc.rel_path, i + 1, line, mut errors)
     }
     make_res(move errors, move warnings)
 }

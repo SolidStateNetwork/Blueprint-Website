@@ -4,8 +4,8 @@
 namespace site
 
 /// Clean Stand-0 starter site configuration (overwritten by the client kickoff CLI).
-pub fn default_site_config() -> SiteConfig {
-    SiteConfig {
+pub fn default_site_config() -> Config {
+    Config {
         brandName: "[Firmenname]",
         brandMark: "FM",
         tagline: "Klare Lösungen für Ihre Kundinnen und Kunden.",

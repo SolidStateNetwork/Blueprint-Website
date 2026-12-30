@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+@derive(Copy, Eq, Hash, Show)
+priv enum UxRoute {
+    Home
+    Impressum
+    Datenschutz
+    NotFound
+    FormError
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum UxAction {
+    OpenImpressum
+    OpenDatenschutz
+    HitBrokenUrl
+    SubmitFormFail
+    ReturnHome
+    RecoverMail
+}
+
+@derive(Copy, Eq, Show)
+priv enum UxMutant {
+    Clean
+    DeadEnd404
+    UnrecoverableFormError
+}
+
+@derive(Copy)
+priv struct UxSpecModel {
+    mutant: UxMutant
+}
+
+@derive(Copy, Eq, Show)
+priv enum UxPred {
+    OnErrorRoute
+    OnHome
+}
+
+@derive(Copy, Eq, Show)
+priv enum UxLaw {
+    NavBack
+}
+
+priv fn ux_step(m: UxSpecModel, s: UxRoute, a: UxAction) -> Option<UxRoute> {
+    match a {
+        .OpenImpressum => if s is .Home { .Some(.Impressum) } else { .None },
+        .OpenDatenschutz => if s is .Home { .Some(.Datenschutz) } else { .None },
+        .HitBrokenUrl => if s is .Home | .Impressum | .Datenschutz { .Some(.NotFound) } else { .None },
+        .SubmitFormFail => if s is .Home { .Some(.FormError) } else { .None },
+        .ReturnHome => {
+            if s is .NotFound && m.mutant is .DeadEnd404 { return .None }
+            if s is .Impressum | .Datenschutz | .NotFound { .Some(.Home) } else { .None }
+        },
+        .RecoverMail => {
+            if s is .FormError && m.mutant is .UnrecoverableFormError { return .None }
+            if s is .FormError { .Some(.Home) } else { .None }
+        },
+    }
+}
+
+impl verify.Model<UxRoute, UxAction> for UxSpecModel {
+    fn init(_m: Self, mut out: Vec<UxRoute>) {
+        out.push(.Home)
+    }
+    fn actions(m: Self, s: UxRoute, mut out: Vec<UxAction>) {
+        let all: [UxAction; 6] = [.OpenImpressum, .OpenDatenschutz, .HitBrokenUrl, .SubmitFormFail, .ReturnHome, .RecoverMail]
+        for a in all {
+            if ux_step(m, s, a) is .Some(_) { out.push(a) }
+        }
+    }
+    fn step(m: Self, s: UxRoute, a: UxAction) -> Option<UxRoute> {
+        ux_step(m, s, a)
+    }
+    fn check(_m: Self, _s: UxRoute, mut _broken: Vec<verify.FailureId>) {}
+}
+
+impl verify.Temporal<UxRoute, UxAction, UxPred, UxLaw> for UxSpecModel {
+    fn holds(_m: Self, p: UxPred, s: UxRoute) -> bool {
+        match p {
+            .OnErrorRoute => s is .NotFound || s is .FormError,
+            .OnHome => s is .Home,
+        }
+    }
+    fn law(_m: Self, a: UxAction) -> Option<UxLaw> {
+        match a {
+            .ReturnHome | .RecoverMail => .Some(.NavBack),
+            _ => .None,
+        }
+    }
+    fn law_bit(_m: Self, _l: UxLaw) -> u8 { 0u8 }
+    fn properties(_m: Self, mut props: Vec<verify.Property<UxPred>>, mut fair: Vec<verify.Fairness<UxLaw>>) {
+        props.push(.LeadsTo { trigger: .OnErrorRoute, response: .OnHome })
+        fair.push(.Weak { law: .NavBack })
+    }
+}
+
+test "verify: UX 4-route recovery graph has zero deadlocks and catches DeadEnd404 / UnrecoverableFormError" {
+    let sp = verify.spec<UxSpecModel, UxRoute, UxAction>(UxSpecModel { mutant: .Clean })
+    let found = sp.try_explore(verify.ExploreOptions { name: "ux-graph", max_states: .None, max_depth: .None, deadlock: true })
+    found.verdict.assert_proved()
+
+    let live = sp.try_liveness<UxSpecModel, UxRoute, UxAction, UxPred, UxLaw, verify.Exact<UxSpecModel, UxRoute>>(
+        found.space,
+        verify.LivenessOptions { name: "ux-recovery" },
+    )
+    live.assert_proved()
+
+    let m1 = verify.spec<UxSpecModel, UxRoute, UxAction>(UxSpecModel { mutant: .DeadEnd404 })
+    let m2 = verify.spec<UxSpecModel, UxRoute, UxAction>(UxSpecModel { mutant: .UnrecoverableFormError })
+    let f1 = m1.try_explore(verify.ExploreOptions { name: "m-404", max_states: .None, max_depth: .None, deadlock: true })
+    let f2 = m2.try_explore(verify.ExploreOptions { name: "m-form", max_states: .None, max_depth: .None, deadlock: true })
+    verify.assert_all_break([
+        verify.breaks("dead-end-404", f1.verdict, verify.BreakOptions { op: .None, kind: .Some(.Deadlock) }),
+        verify.breaks("unrecoverable-form-error", f2.verdict, verify.BreakOptions { op: .None, kind: .Some(.Deadlock) }),
+    ])
+}
+
+priv fn fmt_hex2(n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let hi = (n >> 4) & 15
+    let lo = n & 15
+    "${digits[hi..(hi + 1)].clone()}${digits[lo..(lo + 1)].clone()}"
+}
+
+test "tape: dom_wcag_seo contrast is symmetric and matches ui.tokens exactly" {
+    verify.property(verify.TrialOptions { seed: 4242u64, trials: 100u64, shrink_replays: 25u64, replay: "", regress: [], name: "wcag-symmetry" }) { mut t =>
+        let r1 = t.pick(256u64); let g1 = t.pick(256u64); let b1 = t.pick(256u64)
+        let r2 = t.pick(256u64); let g2 = t.pick(256u64); let b2 = t.pick(256u64)
+        let h1 = "#${fmt_hex2(r1)}${fmt_hex2(g1)}${fmt_hex2(b1)}"
+        let h2 = "#${fmt_hex2(r2)}${fmt_hex2(g2)}${fmt_hex2(b2)}"
+        let c1 = ssn.visual_audit.Rgb { r: r1.to_u8(), g: g1.to_u8(), b: b1.to_u8() }
+        let c2 = ssn.visual_audit.Rgb { r: r2.to_u8(), g: g2.to_u8(), b: b2.to_u8() }
+        let ratio_ab = ssn.visual_audit.contrast_ratio(c1, c2)
+        let ratio_ba = ssn.visual_audit.contrast_ratio(c2, c1)
+        let p1 = (r1.to_u32() << 16u32) | (g1.to_u32() << 8u32) | b1.to_u32()
+        let p2 = (r2.to_u32() << 16u32) | (g2.to_u32() << 8u32) | b2.to_u32()
+        ratio_ab >= 1.0 && ratio_ab <= 21.01
+            && (ratio_ab - ratio_ba).abs() < 0.001
+            && ssn.visual_audit.passes_wcag_aa(h1, h2, false) == ui.tokens.meets_aa(p1, p2)
+    }
+}
+
+test "validate_ux strict checks real UX.md and rejects missing route rows or raw hex" {
+    provide { std.sys.Host } {
+        assert ssn.ux.validate_ux.validate_ux_file("UX.md", true).len() == 0
+        let routes = ssn.ux.validate_ux.extract_declared_routes(ssn.lib.fs.read_text_safe("UX.md") ?? "")
+        assert routes.len() == 4
+    }
+    let bad = "---\ntitle: \"X\"\nversion: \"1.0\"\nstatus: \"draft\"\n---\n## 1. Scope\n"
+    assert ssn.ux.validate_ux.validate_ux_text(bad, true).len() > 0
+}
+
+test "spring_tokens uses pkg/motion and exposes all 6 ssn-motion presets" {
+    let presets = ssn.motion.spring_tokens.preset_tokens()
+    assert presets.len() >= 15
+    assert ssn.motion.spring_tokens.css_ease_snap() == "cubic-bezier(0.16, 1, 0.3, 1)"
+}
+
+test "dom_wcag_seo detects duplicate IDs and invalid Capo.js head order" {
+    let bad = "<!doctype html><html lang=\"de\"><head><link rel=\"stylesheet\" href=\"/a.css\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>T</title><meta name=\"description\" content=\"D\"><link rel=\"canonical\" href=\"https://x\"></head><body><main><div id=\"dup\"></div><div id=\"dup\"></div></main></body></html>"
+    let rep = ssn.visual_audit.audit_html_seo(bad)
+    assert !rep.ok
+    assert rep.issues.len() >= 3
+}

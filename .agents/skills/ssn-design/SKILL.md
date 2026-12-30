@@ -28,20 +28,23 @@ Do not use this skill for route graphs, app shells, or loading/empty/error flows
 
 | Layer | Role | Naming Prefix | Requirement |
 | --- | --- | --- | --- |
-| L1 | Canvas / page background | `--ssn-surface-canvas` | Lowest visual elevation; base reading surface |
-| L2 | Primary card / panel surface | `--ssn-surface-base` | Separates grouped content via subtle fill shift or hairline border |
-| L3 | Raised / nested surface | `--ssn-surface-raised` | Interactive wells, inputs, sticky headers, active navigation items |
-| L4 | Overlay / popover surface | `--ssn-surface-overlay` | Menus, dialogs, tooltips; paired with explicit scrim and elevation |
+| L0 (`Sunken`) | Recessed wells, code panes | `--ssn-surface-sunken` | Quietest depth step below canvas (`ΔL ≈ 0.03` on one neutral hue) |
+| L1 (`Base`) | Canvas / page background | `--ssn-surface-canvas` | Lowest primary elevation; base reading surface |
+| L2 (`Surface`) | Primary card / panel surface | `--ssn-surface-base` | Separates grouped content via subtle fill shift or hairline border |
+| L3 (`Raised`) | Raised / nested surface | `--ssn-surface-raised` | Interactive wells, inputs, sticky headers, active navigation items |
+| L4 (`Overlay`) | Overlay / popover surface | `--ssn-surface-overlay` | Menus, dialogs, tooltips; paired with explicit scrim and elevation |
+| L5 (`Selected`) | Active / selected surface | `--ssn-surface-selected` | Quiet highlight step; all active inks must pass `>= 4.5:1` even here |
 
-Every color tier defines matching ink tokens (`--ssn-ink-primary`, `--ssn-ink-secondary`, `--ssn-ink-muted`) and border tokens (`--ssn-border-subtle`, `--ssn-border-strong`). All layout spacing derives from a 4 px base unit (`--ssn-space-1` = `0.25rem`). Typography uses a fluid clamped scale with constrained reading measure (`<= 68ch`).
+Every color tier is authored on a single neutral OKLCH hue with uniform perceptual steps (`ΔL ≈ 0.025-0.03`) matching `pkg/ui/tokens/theme.blood`. Gamut-clamp warning/status hues in sRGB so `success`, `warning`, and `danger` maintain `>= 4.5:1` against **every** surface tier, verified via `ui.tokens.meets_aa` (IEC 61966-2-1 cutoff `0.04045`). All layout spacing derives from a 4 px base unit (`--ssn-space-1` = `0.25rem`). Typography uses a fluid clamped scale with constrained reading measure (`<= 68ch`).
 
 ## SSN Craft Rules
 
 Apply these five baseline rules whenever authoring `DESIGN.md` or implementing UI components:
 
-### 1. Purposeful UI Hierarchy
+### 1. Purposeful UI Hierarchy & Geometry Caliper
 - Assign one primary action per view or dialog; demote secondary actions to subtle outlines or ghost controls.
-- Use whitespace, typography weight, and L1-L4 surface steps to communicate grouping instead of stacking nested heavy borders.
+- Use whitespace, typography weight, and OKLCH L0-L5 surface steps to communicate grouping instead of stacking nested heavy borders.
+- Maintain concentric radii (`r_inner = max(0, r_outer - padding)`), symmetric horizontal pill padding (`|padL - padR| <= 3px`), aligned single-line row centers (`<= 3.5px`), and zero `:hover`/`:focus` geometry shifts (`HoverLayoutShift`).
 - Keep decorative effects strictly functional: avoid unrequested floating orbs, pulsing idle badges, fake telemetry widgets, or crowded glassmorphism layers that lower legibility.
 - Render authentic empty, loading, error, and populated states rather than masking missing data with fabricated placeholder numbers.
 

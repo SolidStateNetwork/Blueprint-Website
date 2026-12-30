@@ -3,26 +3,41 @@
 
 namespace site
 
-pub fn render_datenschutz_page(cfg: SiteConfig, css_href: str) -> str {
-    let l = cfg.legal.clone()
-    let mail = cfg.contactEmail.clone()
-    let body = std.bytes.Bytes.with_capacity(1536)
-    body.push_str("<article class=\"site-container-narrow site-legal\">\n")
-    body.push_str("  <h1>Datenschutzerklärung</h1>\n")
-    body.push_str("  <p class=\"site-card-text\">DSGVO-Grundgerüst für statische Websites ohne Tracking-Cookies und ohne externe Font-CDNs. Vor dem Go-Live juristisch prüfen und an die tatsächlichen Dienste anpassen.</p>\n")
-    body.push_str("  <section class=\"site-legal-list\">\n")
-    body.push_str("    <div><h2>1. Verantwortliche Stelle</h2><p>${esc(l.companyName)}, ${esc(l.street)}, ${esc(l.postalCodeAndCity)}, ${esc(l.country)}<br>E-Mail: <a href=\"${esc_attr(safe_url("mailto:$mail"))}\">${esc(mail)}</a></p></div>\n")
-    body.push_str("    <div><h2>2. Hosting und Server-Logfiles</h2><p>Diese Website wird als rein statische Anwendung ausgeliefert. Beim Aufruf speichert der Webserver technisch notwendige Zugriffsdaten (z. B. Zeitpunkt, abgerufene Datei, Statuscode) zur Sicherstellung von Betrieb und IT-Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).</p></div>\n")
-    body.push_str("    <div><h2>3. Schriftarten und Cookies</h2><p>Alle Schriftarten sind lokal auf diesem Server eingebunden (Self-Hosting). Es findet keine Verbindung zu Google Fonts oder anderen externen Schrift-CDNs statt. Im Standardzustand setzt diese Website keine Analyse- oder Marketing-Cookies.</p></div>\n")
-    body.push_str("    <div><h2>4. Ihre Rechte</h2><p>Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde.</p></div>\n")
-    body.push_str("  </section>\n</article>\n")
+pub fn render_datenschutz_page(config: Config, css_href: str) -> str {
+    let l = config.legal.clone()
+    let mail = config.contactEmail.clone()
     let meta = PageMeta {
         title: "Datenschutz",
         description: "Datenschutzhinweise gemäß DSGVO.",
         pathname: "/datenschutz",
         css_href: css_href.clone(),
-        locale: cfg.locale.clone(),
+        locale: config.locale.clone(),
         noindex: true,
     }
-    render_layout(cfg, meta, body.into_str_lossy())
+    let b = html.Buffer.with_capacity(2048)
+    write_layout(mut b, config, meta) { mn =>
+        mn.element_with("article", { t => t.attr("class", "site-container-narrow site-legal") }) { art =>
+            art.element_with("h1", { _t => }) { h => h.text("Datenschutzerklärung") }
+            write_callout(mut art, .Ok, "Standard ohne Tracking", "DSGVO-Grundgerüst für statische Websites ohne Tracking-Cookies und ohne externe Font-CDNs. Vor dem Go-Live juristisch prüfen und an die tatsächlichen Dienste anpassen.")
+            write_divider(mut art)
+            art.element_with("section", { t => t.attr("class", "site-legal-list") }) { sec =>
+                write_legal_block(mut sec, "1. Verantwortliche Stelle") { p =>
+                    p.text("${l.companyName}, ${l.street}, ${l.postalCodeAndCity}, ${l.country}")
+                    p.void_element_with("br", { _t => })
+                    p.text("E-Mail: ")
+                    p.element_with("a", { t => t.attr("href", safe_url("mailto:$mail")) }) { a => a.text(mail) }
+                }
+                write_legal_block(mut sec, "2. Hosting und Server-Logfiles") { p =>
+                    p.text("Diese Website wird als rein statische Anwendung ausgeliefert. Beim Aufruf speichert der Webserver technisch notwendige Zugriffsdaten (z. B. Zeitpunkt, abgerufene Datei, Statuscode) zur Sicherstellung von Betrieb und IT-Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).")
+                }
+                write_legal_block(mut sec, "3. Schriftarten und Cookies") { p =>
+                    p.text("Alle Schriftarten sind lokal auf diesem Server eingebunden (Self-Hosting). Es findet keine Verbindung zu Google Fonts oder anderen externen Schrift-CDNs statt. Im Standardzustand setzt diese Website keine Analyse- oder Marketing-Cookies.")
+                }
+                write_legal_block(mut sec, "4. Ihre Rechte") { p =>
+                    p.text("Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde.")
+                }
+            }
+        }
+    }
+    b.finish().into_str()
 }

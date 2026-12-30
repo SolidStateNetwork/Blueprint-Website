@@ -47,36 +47,47 @@ priv fn is_shell_tool(tool_name: str) -> bool {
     t == "bash" || t == "shell" || t == "run_command"
 }
 
+/// Input arguments for PreToolUse safety evaluation.
+pub struct EvalInput {
+    pub tool_name: str
+    pub file_path: str
+    pub command: str
+    pub root: str
+    pub profile: str = "standard"
+    pub mode: str = "build"
+    pub role: str = "developer"
+}
+
 /// Evaluates PreToolUse safety rules across config protection, git/shell guards, research mode, and pentest RoE.
-pub fn evaluate_pre_tool(tool_name: str, file_path: str, command: str, root: str, profile: str = "standard", mode: str = "build", role: str = "developer") -> HookDecision needs { std.sys.Fs } {
-    if is_write_tool(tool_name) {
-        if ssn.lib.text.lower(mode) == "research" {
+pub fn evaluate_pre_tool(input: EvalInput) -> HookDecision needs { std.sys.Fs } {
+    if is_write_tool(input.tool_name) {
+        if ssn.lib.text.lower(input.mode) == "research" {
             return HookDecision { decision: "deny", reason: "Writes are blocked in SSN_MODE=research." }
         }
-        let norm = ssn.lib.text.to_posix(file_path)
-        if ssn.lib.text.lower(role) == "pentest" && norm.ends_with(".ai/06-roe-scope.md") {
+        let norm = ssn.lib.text.to_posix(input.file_path)
+        if ssn.lib.text.lower(input.role) == "pentest" && norm.ends_with(".ai/06-roe-scope.md") {
             return HookDecision { decision: "deny", reason: "RoE scope (.ai/06-roe-scope.md) is immutable in pentest role." }
         }
-        if is_protected_config(norm) && ssn.lib.fs.path_exists(std.path.join(root, norm)) {
+        if is_protected_config(norm) && ssn.lib.fs.path_exists(std.path.join(input.root, norm)) {
             return HookDecision { decision: "deny", reason: "Modifying existing protected config (${norm}) is blocked by SSN PreToolUse guard." }
         }
-        if ssn.lib.text.lower(profile) == "strict" {
-            let dp = ssn.lib.fs.load_dev_profile(root)
+        if ssn.lib.text.lower(input.profile) == "strict" {
+            let dp = ssn.lib.fs.load_dev_profile(input.root)
             if ssn.lib.text.matches_any(norm, dp.high_risk) {
                 return HookDecision { decision: "deny", reason: "High-risk file (${norm}) blocked under SSN_HOOK_PROFILE=strict." }
             }
         }
         return HookDecision { decision: "allow", reason: "" }
     }
-    if is_shell_tool(tool_name) {
-        let low = ssn.lib.text.lower(command)
+    if is_shell_tool(input.tool_name) {
+        let low = ssn.lib.text.lower(input.command)
         if low.contains("--no-verify") { return HookDecision { decision: "deny", reason: "Blocked --no-verify git hook bypass." } }
         if low.contains("core.hookspath") { return HookDecision { decision: "deny", reason: "Blocked core.hooksPath override." } }
         if low.contains("git reset --hard") { return HookDecision { decision: "deny", reason: "Blocked destructive git reset --hard." } }
         if low.contains("git push") && (low.contains("--force") || low.contains(" -f ")) && (low.contains("main") || low.contains("master")) {
             return HookDecision { decision: "deny", reason: "Blocked force-push to main/master." }
         }
-        if ssn.lib.text.lower(role) == "pentest" {
+        if ssn.lib.text.lower(input.role) == "pentest" {
             if (low.contains("curl ") || low.contains("wget ") || low.contains("blood-browser ")) && (low.contains("| sh") || low.contains("| bash")) {
                 return HookDecision { decision: "deny", reason: "Blocked piping network output into shell." }
             }
@@ -123,7 +134,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     let profile = std.sys.Env.var("SSN_HOOK_PROFILE") ?? "standard"
     let mode = std.sys.Env.var("SSN_MODE") ?? "build"
     let role = std.sys.Env.var("SSN_ROLE") ?? "developer"
-    let dec = evaluate_pre_tool(tool_name, file_path, command, root, profile, mode, role)
+    let dec = evaluate_pre_tool(EvalInput { tool_name, file_path, command, root, profile, mode, role })
     let resp = format_pre_tool_response(dec, harness)
     if !resp.stdout.is_empty() { std.sys.Stdio.write_out(resp.stdout)? }
     if !resp.stderr.is_empty() { std.sys.Stdio.eprintln(resp.stderr) }

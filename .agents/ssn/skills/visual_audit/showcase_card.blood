@@ -10,8 +10,15 @@ pub fn build_showcase_html(title: str, subtitle: str, metrics_json: str = "") ->
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"description\" content=\"${s}\"><link rel=\"canonical\" href=\"https://solidstate.network/\"><title>${t}</title><style>:root{--bg:#0b0f14;--surface:#131a24;--border:#243040;--text:#f1f5f9;--muted:#9fb0c4;--accent:#38bdf8}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 20% 20%,#162436,#0b0f14 65%);font-family:'Liberation Sans',system-ui,sans-serif;color:var(--text)}main{width:960px;padding:48px;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:0 24px 64px rgba(0,0,0,0.45)}.kicker{display:inline-block;padding:6px 12px;border-radius:999px;border:1px solid var(--border);color:var(--accent);font-size:13px;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:20px}h1{margin:0 0 12px;font-size:44px;line-height:1.1;letter-spacing:-0.02em}p{margin:0 0 28px;font-size:20px;line-height:1.5;color:var(--muted)}.foot{display:flex;gap:16px;align-items:center;border-top:1px solid var(--border);padding-top:20px;font-size:14px;color:var(--muted)}.pill{color:var(--text);font-weight:600}</style></head><body><main><span class=\"kicker\">SolidStateNetwork · 100% Blood</span><h1>${t}</h1><p>${s}</p><div class=\"foot\"><span class=\"pill\">${badge}</span><span>Offline airgap verified</span></div></main></body></html>"
 }
 
+/// Content fields for a `@2x` showcase card PNG.
+pub struct ShowcaseCard {
+    pub title: str
+    pub subtitle: str
+    pub metrics: str = ""
+}
+
 /// Renders a showcase card HTML string directly to PNG via `blood-browser`.
-pub fn render_showcase_png(title: str, subtitle: str, out_path: str, metrics: str = "") -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let html = build_showcase_html(title, subtitle, metrics)
+pub fn render_showcase_png(card: ShowcaseCard, out_path: str) -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let html = build_showcase_html(card.title, card.subtitle, card.metrics)
     ssn.lib.browser.screenshot_html_to_png(html, out_path, 1200, 630)
 }

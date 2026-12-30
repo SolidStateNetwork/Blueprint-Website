@@ -17,16 +17,17 @@
 
 - **Single Language & Toolchain:** **Blood `v0.0.28`** (`anomalyco/blood`, SHA-256 locked in [`package.lock`](./package.lock)) with `blood-browser v0.1.12` for zero-Chrome headless rendering and audits.
 - **Workspace Members:**
-  - [`src/package.blood`](./src/package.blood) (`site`) — static HTML/SVG/XML generator (`site.main`), typed CSS AST (`src/styles/{css_ast,tokens,site_styles}.blood` -> `/_blood/site.<hash>.css`), typed data (`src/data/{site_data,faq_data}.blood`), `wasm32`-ready island (`src/island.blood`), and native HTTP/1.1 static server (`site.server.main`).
-  - [`.agents/ssn/package.blood`](./.agents/ssn/package.blood) (`ssn`) — governance (`ssn.verify.main`), harness compiler & doctor (`ssn.init.main`), hooks (`ssn.hooks.*`), local `bsqlite` stdio MCP (`ssn.mcp.main`), skills CLIs, and website commands (`ssn.site.{kickoff,check_launch,verify_tokens,ui_verify}.main`).
-- **Knowledge Shells (`.ai/`):** `.ai/01-architecture.md` through `.ai/05-patterns.md` stay uninitialized placeholder shells in the Stand-0 template and are populated only during client project initialization.
-- **Guardrails & Subagents:** Active guardrails live in [`.agents/hooks.json`](./.agents/hooks.json). Eleven specialized subagents live under `.agents/agents/ssn-*.md`.
+  - [`src/package.blood`](./src/package.blood) (`site`) — static HTML/SVG/XML generator (`site.main`) on `pkg/html` Build-DSLs, `ui.tokens` (`caps: []`), typed CSS AST (`src/styles/{css_ast,tokens,site_styles}.blood` -> `/_blood/site.<hash>.css`), `ui_kit.blood`, typed data (`src/data/`), `wasm32`-ready `src/island.blood`, and `site.server.main`.
+  - [`.agents/ssn/package.blood`](./.agents/ssn/package.blood) (`ssn`) — governance (`ssn.verify.main`), harness (`ssn.init.main`), hooks, `bsqlite` MCP, skills CLIs (`ui.tokens`, `motion`, `verify`), and site commands (`ssn.site.{kickoff,check_launch,verify_tokens,ui_verify}.main`).
+- **Canonical Owners:** Reuse `ui.tokens`, `html`, `motion`, and `verify` (`source: .Blood`); never mirror contrast math, escapers, or spring solvers locally.
+- **Knowledge Shells (`.ai/`):** `.ai/01-architecture.md`..`05-patterns.md` stay placeholder shells in Stand-0.
+- **Guardrails & Subagents:** Guardrails live in [`.agents/hooks.json`](./.agents/hooks.json); 11 subagents in `.agents/agents/ssn-*.md`.
 
 ## 3. UI, UX & Accessibility Governance
 
-- **Source of Truth:** Structural flows, the 4-state matrix, and responsive reflow live in [`UX.md`](./UX.md) (`blood run ssn.ux.validate_ux.main -- UX.md --strict`). Visual tokens, surface polarity, and typography live in [`DESIGN.md`](./DESIGN.md), `src/styles/tokens.blood`, and `src/styles/site_styles.blood`.
-- **Zero Raw Colors:** Never use raw `#hex`/`rgb()`/`hsl()`/`oklch()` literals or utility palette classes outside `src/styles/tokens.blood` (enforced by `blood run ssn.site.verify_tokens.main`).
-- **Accessibility & Motion:** Honor `prefers-reduced-motion: reduce`, semantic landmarks, keyboard navigation, `>= 44x44px` mobile tap targets, zero horizontal overflow down to `320px`, and WCAG 2.1 AA contrast (`>= 4.5:1` body, `>= 3:1` UI/large text).
+- **Source of Truth:** Flows, 4-state matrix, and reflow live in [`UX.md`](./UX.md) (`validate_ux --strict` + `pkg/verify`). Visual tokens (OKLCH 5-tier ladder + sRGB-clamped inks) live in [`DESIGN.md`](./DESIGN.md) and `src/styles/tokens.blood`.
+- **Zero Raw Colors & Build-DSL:** Reference palette values via `TOK_*` outside `src/styles/tokens.blood` (`ssn.site.verify_tokens.main`). Write UI components as `html.Buffer` Build-DSLs (`docs/style.md` §6) with `Buffer.json_script` for JSON-LD.
+- **Accessibility & Caliper:** Honor `prefers-reduced-motion: reduce`, semantic landmarks, concentric radii, zero `:hover` layout shifts, `>= 44x44px` mobile tap targets, zero overflow to `320px`, and WCAG 2.1 AA (`>= 4.5:1` body/status, `>= 3:1` UI borders/focus/large text).
 
 ## 4. Verification & Delivery Workflow
 

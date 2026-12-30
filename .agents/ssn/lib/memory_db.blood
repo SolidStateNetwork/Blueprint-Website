@@ -10,7 +10,7 @@ pub const MEMORY_SCOPES: [str; 3] = ["project", "team", "session"]
 pub const DEFAULT_DB_REL_PATH: str = ".ai/.local/memory.sqlite"
 
 /// A stored memory record.
-pub struct MemoryRecord {
+pub struct Record {
     pub id: str
     pub kind: str
     pub scope: str
@@ -22,6 +22,29 @@ pub struct MemoryRecord {
     pub created_at: str
     pub updated_at: str
     pub score: f64
+}
+
+/// Payload for creating a new memory record.
+pub struct NewRecord {
+    pub id: str
+    pub kind: str
+    pub scope: str
+    pub title: str
+    pub body: str
+    pub tags_json: str
+    pub harness: str
+    pub now_iso: str
+}
+
+/// Payload for inserting or updating a learned instinct candidate.
+pub struct InstinctUpdate {
+    pub id: str
+    pub trigger: str
+    pub action: str
+    pub domain: str
+    pub outcome: str
+    pub evidence: str
+    pub now_iso: str
 }
 
 /// An atomic learned instinct candidate.
@@ -38,7 +61,7 @@ pub struct InstinctRecord {
 }
 
 /// Health report for the `bsqlite` memory database.
-pub struct MemoryDoctor {
+pub struct Doctor {
     pub ok: bool
     pub db_path: str
     pub journal_mode: str
@@ -61,9 +84,7 @@ pub fn is_valid_mem_id(id: str) -> bool {
 pub fn resolve_db_path(root: str) -> Result<str, str> needs { std.sys.Fs } {
     if root == ":memory:" { return .Ok(":memory:") }
     if ssn.lib.fs.is_symlink(root) { return .Err("Refusing symbolic link in memory root") }
-    if root.ends_with(".sqlite") || root.ends_with(".db") {
-        return .Ok(root.clone())
-    }
+    if root.ends_with(".sqlite") || root.ends_with(".db") { return .Ok(root.clone()) }
     let ai_dir = std.path.join(root, ".ai")
     let local_dir = std.path.join(ai_dir, ".local")
     let db_path = std.path.join(local_dir, "memory.sqlite")
@@ -75,10 +96,7 @@ pub fn resolve_db_path(root: str) -> Result<str, str> needs { std.sys.Fs } {
 
 /// Opens (and initializes schema for) the pure-Blood `bsqlite` memory database.
 pub fn open_db(root: str, create_if_missing: bool = true) -> Option<bsqlite.Database> needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError } {
-    let db_path = match resolve_db_path(root) {
-        .Ok(p) => p
-        .Err(_) => fail bsqlite.Error.Io
-    }
+    let db_path = match resolve_db_path(root) { .Ok(p) => p, .Err(_) => fail bsqlite.Error.Io }
     if db_path == ":memory:" {
         let db = bsqlite.Database.open_memory_rw()?
         let ok = try { init_schema(mut db)?; true } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => false }
@@ -91,9 +109,7 @@ pub fn open_db(root: str, create_if_missing: bool = true) -> Option<bsqlite.Data
         std.sys.Fs.make_dir_all(parent)?
         if parent.ends_with(".local") {
             let gi = std.path.join(parent, ".gitignore")
-            if !ssn.lib.fs.path_exists(gi) {
-                std.sys.write_text(gi, "*\n!.gitignore\n")?
-            }
+            if !ssn.lib.fs.path_exists(gi) { std.sys.write_text(gi, "*\n!.gitignore\n")? }
         }
     }
     let db = bsqlite.Database.open_rw(db_path)?
@@ -113,78 +129,52 @@ priv fn val_text(s: str) -> bsqlite.OwnedVal {
     bsqlite.OwnedVal.Text(bs.to_vec())
 }
 
-priv fn cell_str(rs: bsqlite.RowSet, row: u64, col: u64) -> str {
-    match rs.cell(row, col) {
-        .Some(v) => v.as_str() ?? ""
-        .None => ""
-    }
-}
-
-priv fn cell_i64(rs: bsqlite.RowSet, row: u64, col: u64) -> i64 {
-    match rs.cell(row, col) {
-        .Some(v) => v.as_i64() ?? 0
-        .None => 0
-    }
-}
-
-priv fn cell_f64(rs: bsqlite.RowSet, row: u64, col: u64) -> f64 {
-    match rs.cell(row, col) {
-        .Some(v) => v.as_f64() ?? 0.0
-        .None => 0.0
-    }
-}
+priv fn cell_str(rs: bsqlite.RowSet, row: u64, col: u64) -> str { match rs.cell(row, col) { .Some(v) => v.as_str() ?? "", .None => "" } }
+priv fn cell_i64(rs: bsqlite.RowSet, row: u64, col: u64) -> i64 { match rs.cell(row, col) { .Some(v) => v.as_i64() ?? 0, .None => 0 } }
+priv fn cell_f64(rs: bsqlite.RowSet, row: u64, col: u64) -> f64 { match rs.cell(row, col) { .Some(v) => v.as_f64() ?? 0.0, .None => 0.0 } }
 
 /// Computes deterministic instinct confidence (`confirm` grows logarithmically to 0.95; `contradict` floors at 0.10).
 pub fn compute_instinct_confidence(prev_conf: f64, prev_count: i64, outcome: str) -> (f64, i64) {
     if outcome == "contradict" {
         let next = std.f64.max(0.10, prev_conf - 0.15)
-        let rounded = std.f64.round(next * 10000.0) / 10000.0
-        let count = if prev_count > 0 { prev_count } else { 1 }
-        return (rounded, count)
+        return (std.f64.round(next * 10000.0) / 10000.0, if prev_count > 0 { prev_count } else { 1 })
     }
     let next_count = prev_count + 1
-    let raw = 0.30 + 0.15 * std.f64.log2(next_count.to_f64())
-    let capped = std.f64.min(0.95, raw)
-    let rounded = std.f64.round(capped * 10000.0) / 10000.0
-    (rounded, next_count)
+    let capped = std.f64.min(0.95, 0.30 + 0.15 * std.f64.log2(next_count.to_f64()))
+    (std.f64.round(capped * 10000.0) / 10000.0, next_count)
 }
 
 /// Saves a sanitized create-only memory record and syncs `memories_fts` atomically in a transaction.
-pub fn save_memory(mut db: bsqlite.Database, id: str, kind: str, scope: str, title: str, body: str, tags_json: str, harness: str, now_iso: str) -> Result<MemoryRecord, str> needs { std.sys.Fs } {
-    let ct = title.trim()
-    let cb = body.trim()
+pub fn save_memory(mut db: bsqlite.Database, input: NewRecord) -> Result<Record, str> needs { std.sys.Fs } {
+    let ct = input.title.trim()
+    let cb = input.body.trim()
     if ct.is_empty() || ct.len() > 200 { return .Err("title must be 1..200 characters") }
     if cb.is_empty() { return .Err("body must be non-empty") }
-    if !ssn.lib.text.vec_contains(MEMORY_KINDS, kind) { return .Err("Invalid memory kind: ${kind}") }
-    if !ssn.lib.text.vec_contains(MEMORY_SCOPES, scope) { return .Err("Invalid memory scope: ${scope}") }
-    if !is_valid_mem_id(id) { return .Err("Invalid memory id: ${id}") }
-    let san = ssn.lib.shield_text.sanitize_memory_payload("${ct}\n${cb}\n${tags_json}")
+    if !ssn.lib.text.vec_contains(MEMORY_KINDS, input.kind) { return .Err("Invalid memory kind: ${input.kind}") }
+    if !ssn.lib.text.vec_contains(MEMORY_SCOPES, input.scope) { return .Err("Invalid memory scope: ${input.scope}") }
+    if !is_valid_mem_id(input.id) { return .Err("Invalid memory id: ${input.id}") }
+    let san = ssn.lib.shield_text.sanitize_memory_payload("${ct}\n${cb}\n${input.tags_json}")
     if !san.ok { return .Err("Memory payload rejected: ${std.text.join(san.reasons, "; ")}") }
     let tx_res = try {
         db.transaction(|mut tx: bsqlite.Database| -> i64 {
             let _ = tx.exec_params(
                 "INSERT INTO memories (id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)",
-                [val_text(id), val_text(kind), val_text(scope), val_text(ct), val_text(cb), val_text(tags_json), val_text(harness), val_text(now_iso), val_text(now_iso)],
+                [val_text(input.id), val_text(input.kind), val_text(input.scope), val_text(ct), val_text(cb), val_text(input.tags_json), val_text(input.harness), val_text(input.now_iso), val_text(input.now_iso)],
             )?
-            let _ = tx.exec_params(
-                "INSERT INTO memories_fts (id, title, body, tags) VALUES (?, ?, ?, ?)",
-                [val_text(id), val_text(ct), val_text(cb), val_text(tags_json)],
-            )?
+            let _ = tx.exec_params("INSERT INTO memories_fts (id, title, body, tags) VALUES (?, ?, ?, ?)", [val_text(input.id), val_text(ct), val_text(cb), val_text(input.tags_json)])?
             1
         })?
-    } catch {
-        _ => return .Err("bsqlite write failed for memory ${id}")
-    }
+    } catch { _ => return .Err("bsqlite write failed for memory ${input.id}") }
     let _ = tx_res
-    .Ok(MemoryRecord { id: id.clone(), kind: kind.clone(), scope: scope.clone(), title: ct, body: cb, tags_json: tags_json.clone(), source_harness: harness.clone(), status: "active", created_at: now_iso.clone(), updated_at: now_iso.clone(), score: 0.0 })
+    .Ok(Record { id: input.id.clone(), kind: input.kind.clone(), scope: input.scope.clone(), title: ct, body: cb, tags_json: input.tags_json.clone(), source_harness: input.harness.clone(), status: "active", created_at: input.now_iso.clone(), updated_at: input.now_iso.clone(), score: 0.0 })
 }
 
 /// Reads a single memory record by `mem_*` identifier.
-pub fn read_memory(mut db: bsqlite.Database, id: str) -> Option<MemoryRecord> needs { std.sys.Fs } {
+pub fn read_memory(mut db: bsqlite.Database, id: str) -> Option<Record> needs { std.sys.Fs } {
     if !is_valid_mem_id(id) { return .None }
     let rs = try { db.query_params("SELECT id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at FROM memories WHERE id = ?", [val_text(id)])? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return .None }
     if rs.is_empty() { return .None }
-    .Some(MemoryRecord {
+    .Some(Record {
         id: cell_str(rs, 0, 0), kind: cell_str(rs, 0, 1), scope: cell_str(rs, 0, 2), title: cell_str(rs, 0, 3),
         body: cell_str(rs, 0, 4), tags_json: cell_str(rs, 0, 5), source_harness: cell_str(rs, 0, 6), status: cell_str(rs, 0, 7),
         created_at: cell_str(rs, 0, 8), updated_at: cell_str(rs, 0, 9), score: 0.0,
@@ -192,14 +182,14 @@ pub fn read_memory(mut db: bsqlite.Database, id: str) -> Option<MemoryRecord> ne
 }
 
 /// Searches active memories with weighted token BM25-style ranking (title=8, tags=4, body=1).
-pub fn search_memories(mut db: bsqlite.Database, query: str, kind_filter: str, scope_filter: str, limit: u64 = 10) -> Vec<MemoryRecord> needs { std.sys.Fs } {
+pub fn search_memories(mut db: bsqlite.Database, query: str, kind_filter: str, scope_filter: str, limit: u64 = 10) -> Vec<Record> needs { std.sys.Fs } {
     let rs = try { db.query("SELECT id, kind, scope, title, body, tags, source_harness, status, created_at, updated_at FROM memories WHERE status = 'active' ORDER BY updated_at DESC")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return [] }
     let qtokens: Vec<str> = []
     for tok in ssn.lib.text.lower(query).split(" ") {
         let t = tok.trim()
         if t.len() >= 2 && qtokens.len() < 16 { qtokens.push(t) }
     }
-    let matches: Vec<MemoryRecord> = []
+    let matches: Vec<Record> = []
     for r in 0..rs.len() {
         let kind = cell_str(rs, r, 1)
         let scope = cell_str(rs, r, 2)
@@ -220,70 +210,64 @@ pub fn search_memories(mut db: bsqlite.Database, query: str, kind_filter: str, s
             }
             if score <= 0.0 { continue }
         }
-        matches.push(MemoryRecord {
+        matches.push(Record {
             id: cell_str(rs, r, 0), kind, scope, title, body, tags_json: tags,
             source_harness: cell_str(rs, r, 6), status: cell_str(rs, r, 7),
             created_at: cell_str(rs, r, 8), updated_at: cell_str(rs, r, 9), score,
         })
     }
-    matches.sort_by(|a, b| {
-        if a.score > b.score { .Less } else if a.score < b.score { .Greater } else { .Equal }
-    })
+    matches.sort_by(|a, b| { if a.score > b.score { .Less } else if a.score < b.score { .Greater } else { .Equal } })
     let cap = if limit == 0 { 10 } else if limit > 100 { 100 } else { limit }
     if matches.len() > cap { return matches.slice(0, cap) }
     matches
 }
 
 /// Inserts or updates a learned instinct candidate and updates confidence score.
-pub fn upsert_instinct(mut db: bsqlite.Database, id: str, trigger: str, action: str, domain: str, outcome: str, evidence: str, now_iso: str) -> Result<InstinctRecord, str> needs { std.sys.Fs } {
-    let cid = ssn.lib.text.lower(id.trim())
+pub fn upsert_instinct(mut db: bsqlite.Database, input: InstinctUpdate) -> Result<InstinctRecord, str> needs { std.sys.Fs } {
+    let cid = ssn.lib.text.lower(input.id.trim())
     if !ssn.lib.text.is_slug(cid) { return .Err("Invalid instinct id slug: ${cid}") }
-    if outcome != "confirm" && outcome != "contradict" { return .Err("outcome must be confirm or contradict") }
-    let san = ssn.lib.shield_text.sanitize_memory_payload("${cid}\n${trigger}\n${action}\n${evidence}")
+    if input.outcome != "confirm" && input.outcome != "contradict" { return .Err("outcome must be confirm or contradict") }
+    let san = ssn.lib.shield_text.sanitize_memory_payload("${cid}\n${input.trigger}\n${input.action}\n${input.evidence}")
     if !san.ok { return .Err("Instinct payload rejected: ${std.text.join(san.reasons, "; ")}") }
     let prev_rs = try { db.query_params("SELECT confidence, evidence_count, evidence_json FROM instincts WHERE id = ?", [val_text(cid)])? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return .Err("bsqlite query failed") }
     let has_prev = !prev_rs.is_empty()
-    let prev_conf = if has_prev { cell_f64(prev_rs, 0, 0) } else { 0.30 }
-    let prev_cnt = if has_prev { cell_i64(prev_rs, 0, 1) } else { 0 }
-    let (next_conf, next_cnt) = compute_instinct_confidence(prev_conf, prev_cnt, outcome)
-    let ev_json = if evidence.trim().is_empty() { "[]" } else { "[${ssn.lib.text.json_quote(evidence.trim())}]" }
+    let (next_conf, next_cnt) = compute_instinct_confidence(if has_prev { cell_f64(prev_rs, 0, 0) } else { 0.30 }, if has_prev { cell_i64(prev_rs, 0, 1) } else { 0 }, input.outcome)
+    let ev_json = if input.evidence.trim().is_empty() { "[]" } else { "[${ssn.lib.text.json_quote(input.evidence.trim())}]" }
     let ok = try {
         if has_prev {
             let _ = db.exec_params("UPDATE instincts SET trigger_text = ?, action_text = ?, domain = ?, confidence = ?, evidence_count = ?, evidence_json = ?, updated_at = ? WHERE id = ?",
-                [val_text(trigger), val_text(action), val_text(domain), bsqlite.OwnedVal.Real(next_conf), bsqlite.OwnedVal.Int(next_cnt), val_text(ev_json), val_text(now_iso), val_text(cid)])?
+                [val_text(input.trigger), val_text(input.action), val_text(input.domain), bsqlite.OwnedVal.Real(next_conf), bsqlite.OwnedVal.Int(next_cnt), val_text(ev_json), val_text(input.now_iso), val_text(cid)])?
         } else {
             let _ = db.exec_params("INSERT INTO instincts (id, trigger_text, action_text, domain, confidence, evidence_count, evidence_json, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'candidate', ?)",
-                [val_text(cid), val_text(trigger), val_text(action), val_text(domain), bsqlite.OwnedVal.Real(next_conf), bsqlite.OwnedVal.Int(next_cnt), val_text(ev_json), val_text(now_iso)])?
+                [val_text(cid), val_text(input.trigger), val_text(input.action), val_text(input.domain), bsqlite.OwnedVal.Real(next_conf), bsqlite.OwnedVal.Int(next_cnt), val_text(ev_json), val_text(input.now_iso)])?
         }
         true
     } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => false }
     if !ok { return .Err("bsqlite upsert failed for instinct ${cid}") }
-    .Ok(InstinctRecord { id: cid, trigger: trigger.clone(), action: action.clone(), domain: domain.clone(), confidence: next_conf, evidence_count: next_cnt, evidence_json: ev_json, status: "candidate", updated_at: now_iso.clone() })
+    .Ok(InstinctRecord { id: cid, trigger: input.trigger.clone(), action: input.action.clone(), domain: input.domain.clone(), confidence: next_conf, evidence_count: next_cnt, evidence_json: ev_json, status: "candidate", updated_at: input.now_iso.clone() })
 }
 
 /// Formats an instinct promotion block targeting `.ai/05-patterns.md`.
 pub fn format_instinct_promotion(inst: InstinctRecord, min_conf: f64 = 0.80) -> Result<str, str> {
-    if inst.confidence < min_conf {
-        return .Err("Instinct \"${inst.id}\" confidence below threshold")
-    }
+    if inst.confidence < min_conf { return .Err("Instinct \"${inst.id}\" confidence below threshold") }
     .Ok("### Pattern: ${inst.id} (${inst.domain})\n- **Trigger:** ${inst.trigger}\n- **Rule:** ${inst.action}\n- **Evidence:** ${ssn.lib.text.i64_str(inst.evidence_count)} observations (updated ${inst.updated_at})")
 }
 
 /// Runs WAL, integrity, and FTS parity checks on `db`.
-pub fn get_memory_doctor(mut db: bsqlite.Database, db_path: str) -> MemoryDoctor needs { std.sys.Fs } {
+pub fn get_memory_doctor(mut db: bsqlite.Database, db_path: str) -> Doctor needs { std.sys.Fs } {
     let issues: Vec<str> = []
-    let jm_rs = try { db.query("PRAGMA journal_mode;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return MemoryDoctor { ok: false, db_path: db_path.clone(), journal_mode: "", integrity_ok: false, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Failed PRAGMA journal_mode"] } }
+    let jm_rs = try { db.query("PRAGMA journal_mode;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return Doctor { ok: false, db_path: db_path.clone(), journal_mode: "", integrity_ok: false, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Failed PRAGMA journal_mode"] } }
     let jm = ssn.lib.text.lower(cell_str(jm_rs, 0, 0))
-    let int_rs = try { db.query("PRAGMA integrity_check;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return MemoryDoctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: false, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Failed PRAGMA integrity_check"] } }
+    let int_rs = try { db.query("PRAGMA integrity_check;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return Doctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: false, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Failed PRAGMA integrity_check"] } }
     let int_ok = ssn.lib.text.lower(cell_str(int_rs, 0, 0)) == "ok"
     if !int_ok { issues.push("SQLite integrity check failed") }
-    let mc_rs = try { db.query("SELECT COUNT(*) FROM memories;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return MemoryDoctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Count memories failed"] } }
-    let fc_rs = try { db.query("SELECT COUNT(*) FROM memories_fts;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return MemoryDoctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Count memories_fts failed"] } }
-    let ic_rs = try { db.query("SELECT COUNT(*) FROM instincts;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return MemoryDoctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Count instincts failed"] } }
+    let mc_rs = try { db.query("SELECT COUNT(*) FROM memories;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return Doctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Count memories failed"] } }
+    let fc_rs = try { db.query("SELECT COUNT(*) FROM memories_fts;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return Doctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Count memories_fts failed"] } }
+    let ic_rs = try { db.query("SELECT COUNT(*) FROM instincts;")? } catch { bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => return Doctor { ok: false, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: false, memory_count: 0, instinct_count: 0, issues: ["Count instincts failed"] } }
     let mc = cell_i64(mc_rs, 0, 0)
     let fc = cell_i64(fc_rs, 0, 0)
     let ic = cell_i64(ic_rs, 0, 0)
     let fts_ok = mc == fc
     if !fts_ok { issues.push("FTS index row mismatch") }
-    MemoryDoctor { ok: issues.len() == 0, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: fts_ok, memory_count: mc, instinct_count: ic, issues }
+    Doctor { ok: issues.len() == 0, db_path: db_path.clone(), journal_mode: jm, integrity_ok: int_ok, fts_synced: fts_ok, memory_count: mc, instinct_count: ic, issues }
 }

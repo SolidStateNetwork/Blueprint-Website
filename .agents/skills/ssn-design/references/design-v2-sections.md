@@ -12,10 +12,12 @@ Define neutrals before brand accents. Each surface tier must document its pairin
 
 | Tier | Token | Role | Light Hex | Dark Hex |
 | --- | --- | --- | --- | --- |
-| L1 | `--ssn-surface-canvas` | Page background | `#F6F7F9` | `#0E1116` |
-| L2 | `--ssn-surface-base` | Cards, panels, tables | `#FFFFFF` | `#161B22` |
-| L3 | `--ssn-surface-raised` | Inputs, subtle wells, hover rows | `#EEF1F5` | `#1F2630` |
-| L4 | `--ssn-surface-overlay` | Modals, menus, popovers | `#FFFFFF` | `#252D3A` |
+| L0 (`Sunken`) | `--ssn-surface-sunken` | Recessed wells, code panes | `#F4F6FA` | `#090C10` |
+| L1 (`Base`) | `--ssn-surface-canvas` | Page background | `#FAFBFD` | `#0F1217` |
+| L2 (`Surface`) | `--ssn-surface-base` | Cards, panels, tables | `#FFFFFF` | `#161A20` |
+| L3 (`Raised`) | `--ssn-surface-raised` | Inputs, subtle wells, hover rows | `#EEF2F7` | `#1E232A` |
+| L4 (`Overlay`) | `--ssn-surface-overlay` | Modals, menus, popovers | `#FFFFFF` | `#1E232A` |
+| L5 (`Selected`) | `--ssn-surface-selected` | Active/selected row or chip | `#E3EAF3` | `#252B33` |
 
 | Ink / Line | Token | Role | Light Hex | Dark Hex | Min Contrast |
 | --- | --- | --- | --- | --- | --- |

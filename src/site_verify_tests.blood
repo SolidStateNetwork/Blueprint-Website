@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+@derive(Copy, Eq, Show)
+priv enum IslandMutant {
+    Clean
+    AutoGrantEmbed
+    StuckNavOnEscape
+    DropDraftOnError
+    AllowSubmitWhileLoading
+}
+
+@derive(Copy)
+priv struct IslandSpecModel {
+    mutant: IslandMutant
+}
+
+@derive(Copy, Eq, Show)
+priv enum IslandPred {
+    NavOpen
+    NavClosed
+    FormBusy
+    FormError
+    FormSettled
+}
+
+@derive(Copy, Eq, Show)
+priv enum IslandLaw {
+    Escape
+    Recover
+    Delivery
+}
+
+priv fn model_step_island(m: IslandSpecModel, s: IslandState, a: IslandAction) -> Option<IslandState> {
+    match a {
+        .OpenEmbedDisclosure => {
+            if s.embed_clicks == 0u8 {
+                if m.mutant is .AutoGrantEmbed {
+                    .Some(IslandState { embed: .Granted, embed_clicks: 0u8, ..s })
+                } else {
+                    .Some(IslandState { embed_clicks: 1u8, ..s })
+                }
+            } else { .None }
+        },
+        .EscapeKey => {
+            if s.nav is .Open {
+                if m.mutant is .StuckNavOnEscape { .Some(s) }
+                else { .Some(IslandState { nav: .Closed, ..s }) }
+            } else { .None }
+        },
+        .ReplyErr => {
+            if s.form_phase is .Loading {
+                if m.mutant is .DropDraftOnError {
+                    .Some(IslandState { form_phase: .Error, has_draft: false, ..s })
+                } else {
+                    .Some(IslandState { form_phase: .Error, ..s })
+                }
+            } else { .None }
+        },
+        .SubmitForm => {
+            if m.mutant is .AllowSubmitWhileLoading && s.form_phase is .Loading {
+                .Some(s)
+            } else {
+                step_island(s, a)
+            }
+        },
+        _ => step_island(s, a),
+    }
+}
+
+impl verify.Model<IslandState, IslandAction> for IslandSpecModel {
+    fn init(_m: Self, mut out: Vec<IslandState>) {
+        out.push(IslandState {})
+    }
+    fn actions(m: Self, s: IslandState, mut out: Vec<IslandAction>) {
+        let all: [IslandAction; 12] = [
+            .ToggleNav, .EscapeKey, .FollowNavLink,
+            .OpenEmbedDisclosure, .LoadExternalEmbed,
+            .EditDraft, .ClearDraft, .SubmitForm, .ReplyOk, .ReplyErr, .RecoverViaMail,
+            .ToggleFaq(0),
+        ]
+        for a in all {
+            if model_step_island(m, s, a) is .Some(_) { out.push(a) }
+        }
+    }
+    fn step(m: Self, s: IslandState, a: IslandAction) -> Option<IslandState> {
+        model_step_island(m, s, a)
+    }
+    fn check(_m: Self, s: IslandState, mut broken: Vec<verify.FailureId>) {
+        if s.embed is .Granted && s.embed_clicks == 0u8 {
+            broken.push(verify.FailureId.invariant("embed_2click", .Custom("embed granted without disclosure click")))
+        }
+        if s.form_phase is .Error && !s.has_draft {
+            broken.push(verify.FailureId.invariant("error_keeps_draft", .Custom("form error dropped user draft")))
+        }
+        if s.form_phase is .Empty && s.has_draft {
+            broken.push(verify.FailureId.invariant("empty_no_draft", .Custom("empty form still holds draft")))
+        }
+    }
+}
+
+impl verify.Named<IslandAction> for IslandSpecModel {
+    fn action_name(_m: Self, a: IslandAction) -> str {
+        match a {
+            .ToggleNav => "ToggleNav",
+            .EscapeKey => "EscapeKey",
+            .FollowNavLink => "FollowNavLink",
+            .OpenEmbedDisclosure => "OpenEmbedDisclosure",
+            .LoadExternalEmbed => "LoadExternalEmbed",
+            .EditDraft => "EditDraft",
+            .ClearDraft => "ClearDraft",
+            .SubmitForm => "SubmitForm",
+            .ReplyOk => "ReplyOk",
+            .ReplyErr => "ReplyErr",
+            .RecoverViaMail => "RecoverViaMail",
+            .ToggleFaq(_) => "ToggleFaq",
+        }
+    }
+}
+
+impl verify.Temporal<IslandState, IslandAction, IslandPred, IslandLaw> for IslandSpecModel {
+    fn holds(_m: Self, p: IslandPred, s: IslandState) -> bool {
+        match p {
+            .NavOpen => s.nav is .Open,
+            .NavClosed => s.nav is .Closed,
+            .FormBusy => s.form_phase is .Loading,
+            .FormError => s.form_phase is .Error,
+            .FormSettled => s.form_phase is .Populated || s.form_phase is .Empty,
+        }
+    }
+    fn law(_m: Self, a: IslandAction) -> Option<IslandLaw> {
+        match a {
+            .EscapeKey => .Some(.Escape),
+            .RecoverViaMail => .Some(.Recover),
+            .ReplyOk | .ReplyErr => .Some(.Delivery),
+            _ => .None,
+        }
+    }
+    fn law_bit(_m: Self, l: IslandLaw) -> u8 {
+        match l {
+            .Escape => 0u8,
+            .Recover => 1u8,
+            .Delivery => 2u8,
+        }
+    }
+    fn properties(_m: Self, mut props: Vec<verify.Property<IslandPred>>, mut fair: Vec<verify.Fairness<IslandLaw>>) {
+        props.push(.LeadsTo { trigger: .FormBusy, response: .FormSettled })
+        props.push(.LeadsTo { trigger: .FormError, response: .FormSettled })
+        props.push(.LeadsTo { trigger: .NavOpen, response: .NavClosed })
+        fair.push(.Weak { law: .Escape })
+        fair.push(.Strong { law: .Recover })
+        fair.push(.Weak { law: .Delivery })
+    }
+}
+
+@derive(Copy)
+priv struct IslandSut {
+    state: IslandState
+}
+
+impl verify.Sut<IslandState, IslandAction> for IslandSut {
+    fn reset(mut sut: Self) {
+        sut.state = IslandState {}
+    }
+    fn apply(mut sut: Self, a: IslandAction) fails { verify.Refused } {
+        let .Some(next) = step_island(sut.state, a) else { fail verify.Refused {} }
+        sut.state = next
+    }
+    fn observe(sut: Self) -> IslandState {
+        sut.state
+    }
+}
+
+test "verify: island exhaustive safety, liveness, conformance, and mutation gates" {
+    let sp = verify.spec<IslandSpecModel, IslandState, IslandAction>(IslandSpecModel { mutant: .Clean })
+    let found = sp.try_explore(verify.ExploreOptions {
+        name: "island-safety",
+        max_states: .None,
+        max_depth: .None,
+        deadlock: true,
+    })
+    found.verdict.assert_proved()
+
+    let live = sp.try_liveness<IslandSpecModel, IslandState, IslandAction, IslandPred, IslandLaw, verify.Exact<IslandSpecModel, IslandState>>(
+        found.space,
+        verify.LivenessOptions { name: "island-liveness" },
+    )
+    live.assert_proved()
+
+    let sut = IslandSut { state: IslandState {} }
+    sp.conform(found.space, mut sut, verify.ConformOptions { name: "island-conform", mode: .FirstFailure })
+
+    // Mutation gates: AutoGrantEmbed and DropDraftOnError break safety;
+    // StuckNavOnEscape and AllowSubmitWhileLoading break SUT conformance against the clean model.
+    let m_embed = verify.spec<IslandSpecModel, IslandState, IslandAction>(IslandSpecModel { mutant: .AutoGrantEmbed })
+    let m_drop = verify.spec<IslandSpecModel, IslandState, IslandAction>(IslandSpecModel { mutant: .DropDraftOnError })
+    let r_embed = m_embed.try_explore(verify.ExploreOptions { name: "m-embed", max_states: .None, max_depth: .None, deadlock: true })
+    let r_drop = m_drop.try_explore(verify.ExploreOptions { name: "m-drop", max_states: .None, max_depth: .None, deadlock: true })
+    let m_stuck = verify.spec<IslandSpecModel, IslandState, IslandAction>(IslandSpecModel { mutant: .StuckNavOnEscape })
+    let m_dbl = verify.spec<IslandSpecModel, IslandState, IslandAction>(IslandSpecModel { mutant: .AllowSubmitWhileLoading })
+    let ms1 = IslandSut { state: IslandState {} }
+    let ms2 = IslandSut { state: IslandState {} }
+    let f_stuck = m_stuck.try_explore(verify.ExploreOptions { name: "m-stuck", max_states: .None, max_depth: .None, deadlock: true })
+    let f_dbl = m_dbl.try_explore(verify.ExploreOptions { name: "m-dbl", max_states: .None, max_depth: .None, deadlock: true })
+    let c_stuck = m_stuck.try_conform(f_stuck.space, mut ms1, verify.ConformOptions { name: "c-stuck", mode: .FirstFailure })
+    let c_dbl = m_dbl.try_conform(f_dbl.space, mut ms2, verify.ConformOptions { name: "c-dbl", mode: .FirstFailure })
+    verify.assert_all_break([
+        verify.breaks("auto-grant-embed", r_embed.verdict, verify.BreakOptions { op: .None, kind: .None }),
+        verify.breaks("drop-draft-on-error", r_drop.verdict, verify.BreakOptions { op: .None, kind: .None }),
+        verify.breaks("stuck-nav-on-escape", c_stuck, verify.BreakOptions { op: .None, kind: .None }),
+        verify.breaks("allow-submit-while-loading", c_dbl, verify.BreakOptions { op: .None, kind: .None }),
+    ])
+}
+
+priv fn draw_adversarial(mut t: std.Tape) -> str {
+    let pool: [str; 10] = [
+        "</script>", "<!--", "-->", "</style>", "\" onload=\"alert(1)",
+        "javascript:alert(1)", "java\tscript:1", "data:text/html,1", "\u{2028}", "};body{margin:9px}",
+    ]
+    let out = t.utf8(16u64)
+    out.push(pool[t.pick(10u64)])
+    out
+}
+
+priv fn json_ld_scripts_valid(doc: str) -> bool {
+    let cur: u64 = 0
+    while cur < doc.len() {
+        let pos_opt: Option<u64> = try { .Some(doc.find_from("<script", cur)?) } catch { std.NotFound => .None }
+        let .Some(pos) = pos_opt else { break }
+        let needle = "<script type=\"application/ld+json\">"
+        if pos + needle.len() > doc.len() || doc[pos..(pos + needle.len())] != needle { return false }
+        let start = pos + needle.len()
+        let end_opt: Option<u64> = try { .Some(doc.find_from("</script>", start)?) } catch { std.NotFound => .None }
+        let .Some(end_pos) = end_opt else { return false }
+        let payload = doc[start..end_pos].clone()
+        let parsed: Option<std.json.Value> = try { .Some(std.json.Value.parse(payload)?) } catch { std.json.Bad { .. } => .None }
+        if parsed is .None { return false }
+        cur = end_pos + 9
+    }
+    true
+}
+
+test "tape: HTML, JSON-LD, URL, and CSS AST resist adversarial breakouts" {
+    verify.property(verify.TrialOptions { seed: 2026u64, trials: 80u64, shrink_replays: 40u64, replay: "", regress: [], name: "site-escaping" }) { mut t =>
+        let evil = draw_adversarial(mut t)
+        let cfg = Config {
+            brandName: evil.clone(),
+            brandMark: "T",
+            tagline: evil.clone(),
+            defaultDescription: evil.clone(),
+            locale: "de-DE",
+            addressRegister: if t.bool() { "Sie" } else { "Du" },
+            domain: "https://muster.example",
+            contactEmail: "kontakt@muster.example",
+            formEndpoint: if t.bool() { evil.clone() } else { "" },
+            mapEmbedUrl: if t.bool() { evil.clone() } else { "" },
+            ctaLabel: evil.clone(),
+            ctaHref: evil.clone(),
+            navigation: [NavItem { label: evil.clone(), href: evil.clone() }],
+            legal: LegalInfo {
+                companyName: evil.clone(), street: "S 1", postalCodeAndCity: "10115 B",
+                country: "DE", representative: evil.clone(), phone: "+49 30 1234", vatId: "DE1",
+            },
+        }
+        let faqs: Vec<FaqEntry> = [FaqEntry { id: "f1", question: evil.clone(), answer: evil.clone(), order: 1, locale: "de-DE" }]
+        let doc = render_index_page(cfg, faqs, "/_blood/site.css")
+        let css_bad = Stylesheet { fonts: [], rules: [rule("a:hover", [decl("padding", evil)])], medias: [] }
+        json_ld_scripts_valid(doc) && !doc.contains("\" onload=\"") && !doc.contains("href=\"javascript:") && !validate_stylesheet(css_bad).is_empty()
+    }
+}
+
+test "ui.tokens exhaustive contrast matrix passes for Light and Dark palettes" {
+    assert palettes_meet_wcag_aa()
+    assert token_meets_aa("#166534", "#e3eaf3", false)
+    assert token_meets_aa("#7c4a03", "#e3eaf3", false)
+    assert !token_meets_aa("#15803d", "#f2f2f0", false)
+    assert !token_meets_aa("#b45309", "#f2f2f0", false)
+}

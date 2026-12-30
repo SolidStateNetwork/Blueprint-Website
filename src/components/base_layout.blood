@@ -3,6 +3,14 @@
 
 namespace site
 
+/// Typed favicon and touch-icon paths for Capo.js `<head>` emission.
+pub struct PageIcons {
+    pub svg: str = "/favicon.svg"
+    pub png32: str = ""
+    pub apple: str = ""
+}
+
+/// Metadata controlling `<head>`, social cards, preloaded local fonts, and JSON-LD.
 pub struct PageMeta {
     pub title: str
     pub description: str
@@ -11,137 +19,269 @@ pub struct PageMeta {
     pub og_image: str = ""
     pub locale: str = "de-DE"
     pub noindex: bool = false
+    pub preload_fonts: Vec<str> = []
+    pub icons: PageIcons = PageIcons {}
     pub schema_nodes: Vec<str> = []
     pub alternates: Vec<AlternateLink> = []
+}
+
+@derive(std.Json)
+priv struct PublisherRefLd {
+    @std.Json(rename: "@id")
+    id: str
+}
+
+@derive(std.Json)
+priv struct OrgNodeLd {
+    @std.Json(rename: "@type")
+    kind: str
+    @std.Json(rename: "@id")
+    id: str
+    name: str
+    url: str
+    email: str
+}
+
+@derive(std.Json)
+priv struct WebSiteNodeLd {
+    @std.Json(rename: "@type")
+    kind: str
+    @std.Json(rename: "@id")
+    id: str
+    url: str
+    name: str
+    description: str
+    @std.Json(rename: "inLanguage")
+    in_language: str
+    publisher: PublisherRefLd
+}
+
+@derive(std.Json)
+priv struct SchemaGraphLd {
+    @std.Json(rename: "@context")
+    context: str
+    @std.Json(rename: "@graph")
+    graph: Vec<std.json.Value>
 }
 
 priv fn build_og_locale(locale: str) -> str {
     locale.replace("-", "_")
 }
 
-priv fn build_graph_json(cfg: SiteConfig, locale: str, extra_nodes: Vec<str>) -> str {
-    let dom = esc_json_str(normalize_domain(cfg.domain))
-    let brand = esc_json_str(cfg.brandName)
-    let desc = esc_json_str(cfg.defaultDescription)
-    let email = esc_json_str(cfg.contactEmail)
-    let loc = esc_json_str(locale)
-    let out = std.bytes.Bytes.with_capacity(512)
-    out.push_str("{\"@context\":\"https://schema.org\",\"@graph\":[")
-    out.push_str("{\"@type\":\"Organization\",\"@id\":\"$dom/#organization\",\"name\":\"$brand\",\"url\":\"$dom\",\"email\":\"$email\"},")
-    out.push_str("{\"@type\":\"WebSite\",\"@id\":\"$dom/#website\",\"url\":\"$dom\",\"name\":\"$brand\",\"description\":\"$desc\",\"inLanguage\":\"$loc\",\"publisher\":{\"@id\":\"$dom/#organization\"}}")
+priv fn push_encoded_node(mut graph: Vec<std.json.Value>, raw_json: str) {
+    let parsed: Option<std.json.Value> = try { .Some(std.json.Value.parse(raw_json)?) } catch { std.json.Bad { .. } => .None }
+    if parsed is .Some(v) {
+        graph.push(v)
+    }
+}
+
+priv fn build_schema_graph(cfg: Config, locale: str, extra_nodes: Vec<str>) -> SchemaGraphLd {
+    let dom = normalize_domain(cfg.domain)
+    let org_id = "$dom/#organization"
+    let org = OrgNodeLd {
+        kind: "Organization",
+        id: org_id.clone(),
+        name: cfg.brandName.clone(),
+        url: dom.clone(),
+        email: cfg.contactEmail.clone(),
+    }
+    let ws = WebSiteNodeLd {
+        kind: "WebSite",
+        id: "$dom/#website",
+        url: dom,
+        name: cfg.brandName.clone(),
+        description: cfg.defaultDescription.clone(),
+        in_language: locale.clone(),
+        publisher: PublisherRefLd { id: org_id },
+    }
+    let graph: Vec<std.json.Value> = []
+    push_encoded_node(mut graph, std.json.encode(org))
+    push_encoded_node(mut graph, std.json.encode(ws))
     for node in extra_nodes {
         let trimmed = node.trim()
         if !trimmed.is_empty() {
-            out.push_str(",")
-            out.push_str(trimmed.replace("<", "\\u003c"))
+            push_encoded_node(mut graph, trimmed)
         }
     }
-    out.push_str("]}")
-    out.into_str_lossy()
+    SchemaGraphLd { context: "https://schema.org", graph }
 }
 
-priv fn render_head(cfg: SiteConfig, meta: PageMeta) -> str {
-    let loc = if meta.locale.is_empty() { cfg.locale.clone() } else { meta.locale.clone() }
-    let lang = if loc.len() >= 2 { loc[0..2].clone() } else { "de" }
-    let full_title = if meta.title == cfg.brandName {
-        meta.title.clone()
-    } else {
-        "${meta.title} | ${cfg.brandName}"
+priv fn write_meta_name(mut b: html.Buffer, name: str, content: str) {
+    b.void_element_with("meta", { t =>
+        t.attr("name", name)
+        t.attr("content", content)
+    })
+}
+
+priv fn write_meta_prop(mut b: html.Buffer, prop: str, content: str) {
+    b.void_element_with("meta", { t =>
+        t.attr("property", prop)
+        t.attr("content", content)
+    })
+}
+
+priv fn write_icons(mut b: html.Buffer, icons: PageIcons) {
+    if is_safe_local_asset(icons.svg) {
+        b.void_element_with("link", { t =>
+            t.attr("rel", "icon")
+            t.attr("type", "image/svg+xml")
+            t.attr("href", icons.svg.trim())
+        })
     }
+    if is_safe_local_asset(icons.png32) {
+        b.void_element_with("link", { t =>
+            t.attr("rel", "icon")
+            t.attr("type", "image/png")
+            t.attr("sizes", "32x32")
+            t.attr("href", icons.png32.trim())
+        })
+    }
+    if is_safe_local_asset(icons.apple) {
+        b.void_element_with("link", { t =>
+            t.attr("rel", "apple-touch-icon")
+            t.attr("href", icons.apple.trim())
+        })
+    }
+}
+
+/// Emits `<head>` in deterministic Capo.js priority order (tiers -20, -15, 10, 60, 70, 100).
+priv fn write_head(mut b: html.Buffer, cfg: Config, meta: PageMeta) {
+    let loc = if meta.locale.is_empty() { cfg.locale.clone() } else { meta.locale.clone() }
+    let full_title = if meta.title == cfg.brandName { meta.title.clone() } else { "${meta.title} | ${cfg.brandName}" }
     let desc = if meta.description.is_empty() { cfg.defaultDescription.clone() } else { meta.description.clone() }
     let canonical = join_url(cfg.domain, meta.pathname)
-    let og_img = if !meta.og_image.is_empty() {
-        join_url(cfg.domain, meta.og_image)
-    } else if !cfg.ogImage.is_empty() {
-        join_url(cfg.domain, cfg.ogImage)
-    } else {
-        ""
+    let og_img = if !meta.og_image.is_empty() { join_url(cfg.domain, meta.og_image) }
+        else if !cfg.ogImage.is_empty() { join_url(cfg.domain, cfg.ogImage) }
+        else { "" }
+    b.element_with("head", { _t => }) { h =>
+        // Tier -20 / -15: charset and viewport
+        h.void_element_with("meta", { t => t.attr("charset", "utf-8") })
+        write_meta_name(mut h, "viewport", "width=device-width, initial-scale=1")
+        // Tier 10: title
+        h.element_with("title", { _t => }) { tb => tb.text(full_title) }
+        // Tier 60: render-blocking stylesheet discovered before preloads/meta
+        h.void_element_with("link", { t =>
+            t.attr("rel", "stylesheet")
+            t.attr("href", safe_url(meta.css_href))
+        })
+        // Tier 70: optional self-hosted font preloads
+        for font_href in meta.preload_fonts {
+            if is_safe_local_asset(font_href) {
+                h.void_element_with("link", { t =>
+                    t.attr("rel", "preload")
+                    t.attr("as", "font")
+                    t.attr("type", "font/woff2")
+                    t.attr("href", font_href.trim())
+                    t.flag("crossorigin")
+                })
+            }
+        }
+        // Tier 100: SEO metadata, canonical, alternates, icons, social cards, JSON-LD
+        write_meta_name(mut h, "description", desc)
+        write_meta_name(mut h, "color-scheme", "light dark")
+        if meta.noindex { write_meta_name(mut h, "robots", "noindex, follow") }
+        h.void_element_with("link", { t =>
+            t.attr("rel", "canonical")
+            t.attr("href", safe_url(canonical))
+        })
+        for alt in meta.alternates {
+            let alt_url = join_url(cfg.domain, alt.href)
+            h.void_element_with("link", { t =>
+                t.attr("rel", "alternate")
+                t.attr("hreflang", alt.href_lang)
+                t.attr("href", safe_url(alt_url))
+            })
+        }
+        write_icons(mut h, meta.icons)
+        write_meta_prop(mut h, "og:type", "website")
+        write_meta_prop(mut h, "og:site_name", cfg.brandName)
+        write_meta_prop(mut h, "og:locale", build_og_locale(loc))
+        write_meta_prop(mut h, "og:title", full_title)
+        write_meta_prop(mut h, "og:description", desc)
+        write_meta_prop(mut h, "og:url", safe_url(canonical))
+        if !og_img.is_empty() {
+            write_meta_prop(mut h, "og:image", safe_url(og_img))
+            write_meta_name(mut h, "twitter:card", "summary_large_image")
+            write_meta_name(mut h, "twitter:image", safe_url(og_img))
+        } else {
+            write_meta_name(mut h, "twitter:card", "summary")
+        }
+        if !meta.noindex {
+            h.json_script("application/ld+json", build_schema_graph(cfg, loc, meta.schema_nodes))
+        }
     }
-    let out = std.bytes.Bytes.with_capacity(1024)
-    out.push_str("<!doctype html>\n<html lang=\"${esc_attr(lang)}\">\n<head>\n")
-    out.push_str("  <meta charset=\"utf-8\">\n")
-    out.push_str("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-    out.push_str("  <title>${esc(full_title)}</title>\n")
-    out.push_str("  <meta name=\"description\" content=\"${esc_attr(desc)}\">\n")
-    out.push_str("  <link rel=\"canonical\" href=\"${esc_attr(safe_url(canonical))}\">\n")
-    for alt in meta.alternates {
-        let alt_url = join_url(cfg.domain, alt.href)
-        out.push_str("  <link rel=\"alternate\" hreflang=\"${esc_attr(alt.href_lang)}\" href=\"${esc_attr(safe_url(alt_url))}\">\n")
-    }
-    out.push_str("  <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n")
-    out.push_str("  <link rel=\"stylesheet\" href=\"${esc_attr(safe_url(meta.css_href))}\">\n")
-    if meta.noindex {
-        out.push_str("  <meta name=\"robots\" content=\"noindex, follow\">\n")
-    }
-    out.push_str("  <meta property=\"og:type\" content=\"website\">\n")
-    out.push_str("  <meta property=\"og:site_name\" content=\"${esc_attr(cfg.brandName)}\">\n")
-    out.push_str("  <meta property=\"og:locale\" content=\"${esc_attr(build_og_locale(loc))}\">\n")
-    out.push_str("  <meta property=\"og:title\" content=\"${esc_attr(full_title)}\">\n")
-    out.push_str("  <meta property=\"og:description\" content=\"${esc_attr(desc)}\">\n")
-    out.push_str("  <meta property=\"og:url\" content=\"${esc_attr(safe_url(canonical))}\">\n")
-    if !og_img.is_empty() {
-        out.push_str("  <meta property=\"og:image\" content=\"${esc_attr(safe_url(og_img))}\">\n")
-        out.push_str("  <meta name=\"twitter:card\" content=\"summary_large_image\">\n")
-        out.push_str("  <meta name=\"twitter:image\" content=\"${esc_attr(safe_url(og_img))}\">\n")
-    } else {
-        out.push_str("  <meta name=\"twitter:card\" content=\"summary\">\n")
-    }
-    if !meta.noindex {
-        let json_ld = build_graph_json(cfg, loc, meta.schema_nodes)
-        out.push_str("  <script type=\"application/ld+json\">$json_ld</script>\n")
-    }
-    out.push_str("</head>\n")
-    out.into_str_lossy()
 }
 
-priv fn render_header(cfg: SiteConfig) -> str {
-    let out = std.bytes.Bytes.with_capacity(1024)
-    out.push_str("<header class=\"site-header\">\n  <div class=\"site-container site-header-inner\">\n")
-    out.push_str("    <a href=\"/\" class=\"site-brand\">\n")
-    out.push_str("      <span class=\"site-brand-mark\" aria-hidden=\"true\">${esc(cfg.brandMark)}</span>\n")
-    out.push_str("      <span>${esc(cfg.brandName)}</span>\n    </a>\n")
-    out.push_str("    <nav aria-label=\"Hauptnavigation\" class=\"site-nav-desktop\">\n")
-    for item in cfg.navigation {
-        out.push_str("      <a href=\"${esc_attr(safe_url(item.href))}\" class=\"site-nav-link\">${esc(item.label)}</a>\n")
+priv fn write_header(mut b: html.Buffer, cfg: Config) {
+    b.element_with("header", { t => t.attr("class", "site-header") }) { hd =>
+        hd.element_with("div", { t => t.attr("class", "site-container site-header-inner") }) { inn =>
+            inn.element_with("a", { t => t.attr("href", "/"); t.attr("class", "site-brand") }) { br =>
+                br.element_with("span", { t => t.attr("class", "site-brand-mark"); t.attr("aria-hidden", "true") }) { m => m.text(cfg.brandMark) }
+                br.element_with("span", { _t => }) { n => n.text(cfg.brandName) }
+            }
+            inn.element_with("nav", { t => t.attr("aria-label", "Hauptnavigation"); t.attr("class", "site-nav-desktop") }) { nav =>
+                for item in cfg.navigation {
+                    nav.element_with("a", { t => t.attr("href", safe_url(item.href)); t.attr("class", "site-nav-link") }) { a => a.text(item.label) }
+                }
+                write_button_link(mut nav, cfg.ctaHref, cfg.ctaLabel, ButtonOptions { kind: .Primary })
+            }
+            inn.element_with("details", { t => t.attr("class", "site-nav-mobile"); t.attr("data-mobile-nav", "") }) { det =>
+                det.element_with("summary", { t => t.attr("aria-label", "Menü öffnen"); t.attr("class", "site-nav-trigger") }) { sum =>
+                    sum.raw_trusted("<svg class=\"icon-open\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"4\" y1=\"7\" x2=\"20\" y2=\"7\"></line><line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"></line><line x1=\"4\" y1=\"17\" x2=\"20\" y2=\"17\"></line></svg>")
+                    sum.raw_trusted("<svg class=\"icon-close\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"></line><line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"></line></svg>")
+                }
+                det.element_with("nav", { t => t.attr("aria-label", "Mobile Navigation"); t.attr("class", "site-nav-drawer") }) { mnav =>
+                    mnav.element_with("ul", { _t => }) { ul =>
+                        for item in cfg.navigation {
+                            ul.element_with("li", { _t => }) { li =>
+                                li.element_with("a", { t => t.attr("href", safe_url(item.href)) }) { a => a.text(item.label) }
+                            }
+                        }
+                        ul.element_with("li", { t => t.attr("class", "site-nav-drawer-cta") }) { li =>
+                            write_button_link(mut li, cfg.ctaHref, cfg.ctaLabel, ButtonOptions { kind: .Primary })
+                        }
+                    }
+                }
+            }
+        }
     }
-    out.push_str("      <a href=\"${esc_attr(safe_url(cfg.ctaHref))}\" class=\"site-btn-primary\">${esc(cfg.ctaLabel)}</a>\n")
-    out.push_str("    </nav>\n")
-    out.push_str("    <details class=\"site-nav-mobile\" data-mobile-nav>\n")
-    out.push_str("      <summary aria-label=\"Menü öffnen\" class=\"site-nav-trigger\">\n")
-    out.push_str("        <svg class=\"icon-open\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"4\" y1=\"7\" x2=\"20\" y2=\"7\"></line><line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"></line><line x1=\"4\" y1=\"17\" x2=\"20\" y2=\"17\"></line></svg>\n")
-    out.push_str("        <svg class=\"icon-close\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"></line><line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"></line></svg>\n")
-    out.push_str("      </summary>\n")
-    out.push_str("      <nav aria-label=\"Mobile Navigation\" class=\"site-nav-drawer\">\n        <ul>\n")
-    for item in cfg.navigation {
-        out.push_str("          <li><a href=\"${esc_attr(safe_url(item.href))}\">${esc(item.label)}</a></li>\n")
-    }
-    out.push_str("          <li class=\"site-nav-drawer-cta\"><a href=\"${esc_attr(safe_url(cfg.ctaHref))}\" class=\"site-btn-primary\">${esc(cfg.ctaLabel)}</a></li>\n")
-    out.push_str("        </ul>\n      </nav>\n    </details>\n  </div>\n</header>\n")
-    out.into_str_lossy()
 }
 
-priv fn render_footer(cfg: SiteConfig) -> str {
-    let out = std.bytes.Bytes.with_capacity(512)
-    out.push_str("<footer class=\"site-footer\">\n  <div class=\"site-container site-footer-inner\">\n")
-    out.push_str("    <p>&copy; 2026 ${esc(cfg.brandName)}.</p>\n")
-    out.push_str("    <nav aria-label=\"Rechtliche Hinweise\" class=\"site-footer-nav\">\n")
-    out.push_str("      <a href=\"/impressum\">Impressum</a>\n")
-    out.push_str("      <a href=\"/datenschutz\">Datenschutz</a>\n")
-    out.push_str("    </nav>\n  </div>\n</footer>\n")
-    out.into_str_lossy()
+priv fn write_footer(mut b: html.Buffer, cfg: Config) {
+    b.element_with("footer", { t => t.attr("class", "site-footer") }) { ft =>
+        ft.element_with("div", { t => t.attr("class", "site-container site-footer-inner") }) { inn =>
+            inn.element_with("p", { _t => }) { p => p.text("© 2026 ${cfg.brandName}.") }
+            inn.element_with("nav", { t => t.attr("aria-label", "Rechtliche Hinweise"); t.attr("class", "site-footer-nav") }) { nav =>
+                nav.element_with("a", { t => t.attr("href", "/impressum") }) { a => a.text("Impressum") }
+                nav.element_with("a", { t => t.attr("href", "/datenschutz") }) { a => a.text("Datenschutz") }
+            }
+        }
+    }
+}
+
+/// Writes the complete semantic HTML5 page shell into `b` using `html.Buffer` Build-DSL.
+pub fn write_layout(mut b: html.Buffer, config: Config, meta: PageMeta, body: (mut html.Buffer) -> ()) {
+    let loc = if meta.locale.is_empty() { config.locale.clone() } else { meta.locale.clone() }
+    let lang = if loc.len() >= 2 { loc[0..2].clone() } else { "de" }
+    b.doctype()
+    b.element_with("html", { t => t.attr("lang", lang) }) { doc =>
+        write_head(mut doc, config, meta)
+        doc.element_with("body", { _t => }) { bd =>
+            bd.element_with("a", { t => t.attr("href", "#main-content"); t.attr("class", "sr-only site-skip-link") }) { a =>
+                a.text("Zum Hauptinhalt springen")
+            }
+            write_header(mut bd, config)
+            bd.element_with("main", { t => t.attr("id", "main-content"); t.attr("class", "site-main") }) { mn =>
+                body(mut mn)
+            }
+            write_footer(mut bd, config)
+        }
+    }
 }
 
 /// Renders the complete semantic HTML5 page shell with zero executable inline JavaScript.
-pub fn render_layout(cfg: SiteConfig, meta: PageMeta, body_html: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(body_html.len() + 2048)
-    out.push_str(render_head(cfg, meta))
-    out.push_str("<body>\n")
-    out.push_str("<a href=\"#main-content\" class=\"sr-only site-skip-link\">Zum Hauptinhalt springen</a>\n")
-    out.push_str(render_header(cfg))
-    out.push_str("<main id=\"main-content\" class=\"site-main\">\n")
-    out.push_str(body_html)
-    out.push_str("\n</main>\n")
-    out.push_str(render_footer(cfg))
-    out.push_str("</body>\n</html>\n")
-    out.into_str_lossy()
+priv fn render_layout(cfg: Config, meta: PageMeta, body_html: str) -> str {
+    let b = html.Buffer.with_capacity(body_html.len() + 2048)
+    write_layout(mut b, cfg, meta) { mn => mn.raw_trusted(body_html) }
+    b.finish().into_str()
 }

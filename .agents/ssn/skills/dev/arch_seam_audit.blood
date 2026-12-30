@@ -195,10 +195,9 @@ pub fn audit_seams(root: str) -> SeamReport needs { std.sys.Fs } {
         for n in nodes {
             if !n.ns.starts_with(r.layer) { continue }
             for dep in n.deps {
-                let allowed = false
-                for a in r.allowed_targets {
-                    if a == "*" || dep.starts_with(a) { allowed = true; break }
-                }
+                let allowed = for a in r.allowed_targets {
+                    if a == "*" || dep.starts_with(a) { break true }
+                } else { false }
                 if !allowed { errors.push("Layer violation: ${n.ns} -> ${dep} (disallowed by ${r.layer})") }
             }
         }

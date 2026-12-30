@@ -6,7 +6,7 @@ namespace ssn.lib.browser
 pub const MIN_BROWSER_VERSION: str = "0.1.12"
 
 /// Result of a single browser E2E action or assertion.
-pub struct BrowserReply {
+pub struct Reply {
     pub ok: bool
     pub is_error: bool
     pub text: str
@@ -149,7 +149,7 @@ priv fn Session.read_line_timeout(mut s: Session, timeout_ns: u64) -> str fails 
 }
 
 /// Calls an arbitrary `blood-browser` MCP tool over the active stdio session.
-pub fn Session.call_tool(mut s: Session, name: str, args_json: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.call_tool(mut s: Session, name: str, args_json: str) -> Reply fails { std.sys.IoError } {
     let id = s.next_id
     s.next_id += 1
     let req = "{\"jsonrpc\":\"2.0\",\"id\":${ssn.lib.text.u64_str(id)},\"method\":\"tools/call\",\"params\":{\"name\":${ssn.lib.text.json_quote(name)},\"arguments\":${args_json}}}\n"
@@ -158,7 +158,7 @@ pub fn Session.call_tool(mut s: Session, name: str, args_json: str) -> BrowserRe
     let raw = s.read_line_timeout(30_000_000_000)?
     let is_err = raw.contains("\"isError\":true") || raw.contains("\"error\":{")
     let text = extract_mcp_text(raw)
-    BrowserReply { ok: !is_err, is_error: is_err, text, raw_json: raw }
+    Reply { ok: !is_err, is_error: is_err, text, raw_json: raw }
 }
 
 priv fn extract_mcp_text(raw: str) -> str {
@@ -180,71 +180,71 @@ priv fn extract_mcp_text(raw: str) -> str {
 }
 
 /// Navigates the current tab to `url`, refusing origins outside `allow_origins`.
-pub fn Session.goto(mut s: Session, url: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.goto(mut s: Session, url: str) -> Reply fails { std.sys.IoError } {
     if !is_origin_allowed(url, s.allow_origins) {
-        return BrowserReply { ok: false, is_error: true, text: "Origin blocked by session allowlist: ${url}", raw_json: "" }
+        return Reply { ok: false, is_error: true, text: "Origin blocked by session allowlist: ${url}", raw_json: "" }
     }
     s.call_tool("goto", "{\"url\":${ssn.lib.text.json_quote(url)}}")?
 }
 
 /// Clicks an element matching CSS `selector`.
-pub fn Session.click(mut s: Session, selector: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.click(mut s: Session, selector: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("click", "{\"selector\":${ssn.lib.text.json_quote(selector)}}")?
 }
 
 /// Clicks an element matching exact ARIA `role` and accessible `name`.
-pub fn Session.click_role(mut s: Session, role: str, name: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.click_role(mut s: Session, role: str, name: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("click", "{\"role\":${ssn.lib.text.json_quote(role)},\"name\":${ssn.lib.text.json_quote(name)}}")?
 }
 
 /// Clicks an element matching visible `text`.
-pub fn Session.click_text(mut s: Session, text: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.click_text(mut s: Session, text: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("click", "{\"text\":${ssn.lib.text.json_quote(text)}}")?
 }
 
 /// Fills an input matched by ARIA `role` and accessible `name`.
-pub fn Session.fill_role(mut s: Session, role: str, name: str, value: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.fill_role(mut s: Session, role: str, name: str, value: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("fill", "{\"role\":${ssn.lib.text.json_quote(role)},\"name\":${ssn.lib.text.json_quote(name)},\"value\":${ssn.lib.text.json_quote(value)}}")?
 }
 
 /// Fills an input matched by CSS `selector`.
-pub fn Session.fill(mut s: Session, selector: str, value: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.fill(mut s: Session, selector: str, value: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("fill", "{\"selector\":${ssn.lib.text.json_quote(selector)},\"value\":${ssn.lib.text.json_quote(value)}}")?
 }
 
 /// Fills a secret field by passing only the environment variable name (never plaintext secret).
-pub fn Session.fill_secret(mut s: Session, selector: str, env_name: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.fill_secret(mut s: Session, selector: str, env_name: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("fill", "{\"selector\":${ssn.lib.text.json_quote(selector)},\"secret\":${ssn.lib.text.json_quote(env_name)}}")?
 }
 
 /// Waits for an element with ARIA `role` and `name` within `timeout_ms`.
-pub fn Session.wait_role(mut s: Session, role: str, name: str, timeout_ms: u64 = 5_000) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.wait_role(mut s: Session, role: str, name: str, timeout_ms: u64 = 5_000) -> Reply fails { std.sys.IoError } {
     s.call_tool("wait", "{\"role\":${ssn.lib.text.json_quote(role)},\"name\":${ssn.lib.text.json_quote(name)},\"timeoutMs\":${ssn.lib.text.u64_str(timeout_ms)}}")?
 }
 
 /// Waits for a CSS `selector` within `timeout_ms`.
-pub fn Session.wait_selector(mut s: Session, selector: str, timeout_ms: u64 = 5_000) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.wait_selector(mut s: Session, selector: str, timeout_ms: u64 = 5_000) -> Reply fails { std.sys.IoError } {
     s.call_tool("wait", "{\"selector\":${ssn.lib.text.json_quote(selector)},\"timeoutMs\":${ssn.lib.text.u64_str(timeout_ms)}}")?
 }
 
 /// Evaluates page JavaScript and returns its JSON result string.
-pub fn Session.evaluate(mut s: Session, expr: str) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.evaluate(mut s: Session, expr: str) -> Reply fails { std.sys.IoError } {
     s.call_tool("evaluate", "{\"expression\":${ssn.lib.text.json_quote(expr)}}")?
 }
 
 /// Reads the accessibility tree snapshot including frames and shadow roots.
-pub fn Session.a11y_tree(mut s: Session) -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.a11y_tree(mut s: Session) -> Reply fails { std.sys.IoError } {
     s.call_tool("tree", "{}")?
 }
 
 /// Reads rendered HTML for an optional CSS selector.
-pub fn Session.html(mut s: Session, selector: str = "") -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.html(mut s: Session, selector: str = "") -> Reply fails { std.sys.IoError } {
     if selector.is_empty() { return s.call_tool("html", "{}")? }
     s.call_tool("html", "{\"selector\":${ssn.lib.text.json_quote(selector)}}")?
 }
 
 /// Reads rendered Markdown for an optional CSS selector.
-pub fn Session.markdown(mut s: Session, selector: str = "") -> BrowserReply fails { std.sys.IoError } {
+pub fn Session.markdown(mut s: Session, selector: str = "") -> Reply fails { std.sys.IoError } {
     if selector.is_empty() { return s.call_tool("markdown", "{}")? }
     s.call_tool("markdown", "{\"selector\":${ssn.lib.text.json_quote(selector)}}")?
 }

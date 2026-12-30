@@ -8,10 +8,10 @@ test "harness compiler accepts 5 harnesses and rejects OpenCode and foreign stac
         let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
         std.sys.Fs.make_dir_all(tmp)?
 
-        assert ssn.lib.compiler.compile_harnesses(tmp, "opencode", "blood", "developer", true) is .Err(_)
-        assert ssn.lib.compiler.compile_harnesses(tmp, "claude", "python", "developer", true) is .Err(_)
-        assert ssn.lib.compiler.compile_harnesses(tmp, "claude", "rust", "developer", true) is .Err(_)
-        assert ssn.lib.compiler.compile_harnesses(tmp, "claude", "typescript", "developer", true) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(ssn.lib.compiler.TargetSpec { root: tmp.clone(), harnesses_csv: "opencode", stacks_opt: "blood", roles_csv: "developer", force: true }) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(ssn.lib.compiler.TargetSpec { root: tmp.clone(), harnesses_csv: "claude", stacks_opt: "python", roles_csv: "developer", force: true }) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(ssn.lib.compiler.TargetSpec { root: tmp.clone(), harnesses_csv: "claude", stacks_opt: "rust", roles_csv: "developer", force: true }) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(ssn.lib.compiler.TargetSpec { root: tmp.clone(), harnesses_csv: "claude", stacks_opt: "typescript", roles_csv: "developer", force: true }) is .Err(_)
 
         let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
     }

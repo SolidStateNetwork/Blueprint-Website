@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Semantic action button hierarchy (adapted from `pkg/ui/kit` vocabulary).
+@derive(Copy, Eq, Show)
+pub enum ButtonKind {
+    Primary
+    Secondary
+    Ghost
+}
+
+/// Visual surface tone for cards (adapted from `pkg/ui/kit/card.blood`).
+@derive(Copy, Eq, Show)
+pub enum CardTone {
+    Default
+    Elevated
+    Outlined
+    Subtle
+}
+
+/// Semantic severity tone for inline callouts (adapted from `pkg/ui/kit/feedback.blood`).
+@derive(Copy, Eq, Show)
+pub enum FeedbackTone {
+    Info
+    Ok
+    Warn
+    Danger
+}
+
+/// Options for `write_section` (`docs/style.md` section 6 Build-DSL).
+pub struct SectionOptions {
+    pub id: str = ""
+    pub surface: bool = false
+    pub narrow: bool = false
+}
+
+/// Options for `write_button_link`.
+@derive(Copy)
+pub struct ButtonOptions {
+    pub kind: ButtonKind = .Primary
+}
+
+/// Options for `write_card`.
+@derive(Copy)
+pub struct CardOptions {
+    pub tone: CardTone = .Default
+}
+
+priv fn button_class(kind: ButtonKind) -> str {
+    match kind {
+        .Primary => "site-btn-primary",
+        .Secondary => "site-btn-secondary",
+        .Ghost => "site-btn-ghost",
+    }
+}
+
+priv fn card_class(tone: CardTone) -> str {
+    match tone {
+        .Default => "site-card",
+        .Elevated => "site-card site-card-elevated",
+        .Outlined => "site-card site-card-outlined",
+        .Subtle => "site-card site-card-subtle",
+    }
+}
+
+priv fn callout_meta(tone: FeedbackTone) -> (str, str, str) {
+    match tone {
+        .Info => ("site-callout site-callout-info", "status", "i"),
+        .Ok => ("site-callout site-callout-ok", "status", "✓"),
+        .Warn => ("site-callout site-callout-warn", "status", "!"),
+        .Danger => ("site-callout site-callout-danger", "alert", "×"),
+    }
+}
+
+/// Writes a semantic `<section>` band wrapping a responsive container (`mut b` first, options, body last).
+pub fn write_section(
+    mut b: html.Buffer,
+    options: SectionOptions,
+    body: (mut html.Buffer) -> (),
+) {
+    let sec_cls = if options.surface { "site-section site-section-surface" } else { "site-section" }
+    let inner_cls = if options.narrow { "site-container-narrow" } else { "site-container" }
+    b.element_with("section", { t =>
+        if !options.id.is_empty() { t.attr("id", options.id) }
+        t.attr("class", sec_cls)
+    }) { b2 =>
+        b2.element_with("div", { t => t.attr("class", inner_cls) }) { b3 =>
+            body(mut b3)
+        }
+    }
+}
+
+/// Writes a themed `<article>` card container using OKLCH surface-tier classes.
+pub fn write_card(
+    mut b: html.Buffer,
+    options: CardOptions,
+    body: (mut html.Buffer) -> (),
+) {
+    let cls = card_class(options.tone)
+    b.element_with("article", { t => t.attr("class", cls) }) { b2 =>
+        body(mut b2)
+    }
+}
+
+/// Writes a styled anchor button with validated URL and `>= 44px` mobile hit target.
+pub fn write_button_link(
+    mut b: html.Buffer,
+    href: str,
+    label: str,
+    options: ButtonOptions = ButtonOptions {},
+) {
+    let cls = button_class(options.kind)
+    let safe = safe_url(href)
+    b.element_with("a", { t =>
+        t.attr("href", safe)
+        t.attr("class", cls)
+    }) { b2 =>
+        b2.text(label)
+    }
+}
+
+/// Writes a compact monospace status/label badge.
+pub fn write_badge(mut b: html.Buffer, label: str, muted: bool = false) {
+    let cls = if muted { "site-badge site-badge-muted" } else { "site-badge" }
+    b.element_with("span", { t => t.attr("class", cls) }) { b2 =>
+        b2.text(label)
+    }
+}
+
+/// Writes an accessible inline callout with non-color-only symbol cue and ARIA `role`.
+pub fn write_callout(
+    mut b: html.Buffer,
+    tone: FeedbackTone,
+    title: str,
+    message: str,
+) {
+    let (cls, role, sym) = callout_meta(tone)
+    b.element_with("div", { t =>
+        t.attr("class", cls)
+        t.attr("role", role)
+    }) { b2 =>
+        b2.element_with("span", { t =>
+            t.attr("class", "site-callout-symbol")
+            t.attr("aria-hidden", "true")
+        }) { b3 =>
+            b3.text(sym)
+        }
+        b2.element_with("div", { _t => }) { b3 =>
+            if !title.is_empty() {
+                b3.element_with("p", { t => t.attr("class", "site-callout-title") }) { b4 =>
+                    b4.text(title)
+                }
+            }
+            b3.element_with("p", { t => t.attr("class", "site-callout-body") }) { b4 =>
+                b4.text(message)
+            }
+        }
+    }
+}
+
+/// Writes a decorative hairline horizontal divider.
+pub fn write_divider(mut b: html.Buffer) {
+    b.void_element_with("hr", { t =>
+        t.attr("class", "site-divider")
+        t.attr("aria-hidden", "true")
+    })
+}

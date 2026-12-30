@@ -8,56 +8,122 @@ pub struct MediaLayer {
     pub alt: str = ""
 }
 
-pub fn render_media_image(
-    src: str,
-    alt: str,
-    width: u64,
-    height: u64,
-    priority: bool,
-) -> str {
-    let loading = if priority { "eager" } else { "lazy" }
-    let decoding = if priority { "sync" } else { "async" }
-    let fp = if priority { " fetchpriority=\"high\"" } else { "" }
-    "<figure class=\"site-media-stage\" style=\"aspect-ratio: $width / $height;\"><img src=\"${esc_attr(safe_url(src))}\" alt=\"${esc_attr(alt)}\" width=\"$width\" height=\"$height\" loading=\"$loading\" decoding=\"$decoding\"$fp class=\"site-media-fill\"></figure>\n"
+@derive(Copy)
+pub struct MediaOptions {
+    pub width: u64 = 16
+    pub height: u64 = 9
+    pub priority: bool = false
 }
 
-pub fn render_media_layers(
-    layers: Vec<MediaLayer>,
-    fallback_alt: str,
-    width: u64,
-    height: u64,
-    priority: bool,
-) -> str {
-    let loading = if priority { "eager" } else { "lazy" }
-    let decoding = if priority { "sync" } else { "async" }
-    let out = std.bytes.Bytes.with_capacity(512)
-    out.push_str("<figure class=\"site-media-stage\" style=\"aspect-ratio: $width / $height;\">\n")
-    for idx in 0..layers.len() {
-        let layer = layers[idx].clone()
-        let alt_empty = layer.alt.is_empty() && (idx != 0 || fallback_alt.is_empty())
-        let hidden = if alt_empty { " aria-hidden=\"true\"" } else { "" }
-        let fp = if priority && idx == 0 { " fetchpriority=\"high\"" } else { "" }
-        let alt_esc = if layer.alt.is_empty() && idx == 0 { esc_attr(fallback_alt) } else { esc_attr(layer.alt) }
-        out.push_str("  <img src=\"${esc_attr(safe_url(layer.src))}\" alt=\"$alt_esc\"$hidden width=\"$width\" height=\"$height\" loading=\"$loading\" decoding=\"$decoding\"$fp class=\"site-media-layer\">\n")
+priv fn u64_dec(n: u64) -> str {
+    let s = ""
+    s.push_u64(n)
+    s
+}
+
+/// Writes an intrinsic-aspect image figure into `b`.
+pub fn write_media_image(mut b: html.Buffer, src: str, alt: str, options: MediaOptions) {
+    let loading = if options.priority { "eager" } else { "lazy" }
+    let decoding = if options.priority { "sync" } else { "async" }
+    let w_str = u64_dec(options.width)
+    let h_str = u64_dec(options.height)
+    b.element_with("figure", { t =>
+        t.attr("class", "site-media-stage")
+        t.attr("style", "aspect-ratio: $w_str / $h_str;")
+    }) { fig =>
+        fig.void_element_with("img", { t =>
+            t.attr("src", safe_url(src))
+            t.attr("alt", alt)
+            t.attr("width", w_str)
+            t.attr("height", h_str)
+            t.attr("loading", loading)
+            t.attr("decoding", decoding)
+            if options.priority { t.attr("fetchpriority", "high") }
+            t.attr("class", "site-media-fill")
+        })
     }
-    out.push_str("</figure>\n")
-    out.into_str_lossy()
 }
 
-pub fn render_media_video(
-    video_src: str,
-    poster_src: str,
-    alt: str,
-    width: u64,
-    height: u64,
-) -> str {
+/// Writes stacked transparent image layers into an intrinsic-aspect figure.
+pub fn write_media_layers(mut b: html.Buffer, layers: Vec<MediaLayer>, fallback_alt: str, options: MediaOptions) {
+    let loading = if options.priority { "eager" } else { "lazy" }
+    let decoding = if options.priority { "sync" } else { "async" }
+    let w_str = u64_dec(options.width)
+    let h_str = u64_dec(options.height)
+    b.element_with("figure", { t =>
+        t.attr("class", "site-media-stage")
+        t.attr("style", "aspect-ratio: $w_str / $h_str;")
+    }) { fig =>
+        for idx in 0..layers.len() {
+            let layer = layers[idx].clone()
+            let alt_empty = layer.alt.is_empty() && (idx != 0 || fallback_alt.is_empty())
+            let alt_val = if layer.alt.is_empty() && idx == 0 { fallback_alt } else { layer.alt }
+            fig.void_element_with("img", { t =>
+                t.attr("src", safe_url(layer.src))
+                t.attr("alt", alt_val)
+                if alt_empty { t.attr("aria-hidden", "true") }
+                t.attr("width", w_str)
+                t.attr("height", h_str)
+                t.attr("loading", loading)
+                t.attr("decoding", decoding)
+                if options.priority && idx == 0 { t.attr("fetchpriority", "high") }
+                t.attr("class", "site-media-layer")
+            })
+        }
+    }
+}
+
+/// Writes a muted looping video with reduced-motion poster fallback into `b`.
+pub fn write_media_video(mut b: html.Buffer, video_src: str, poster_src: str, alt: str, options: MediaOptions) {
     let cls = if poster_src.is_empty() { "site-media-fill" } else { "site-media-fill site-media-video-has-poster" }
-    let out = std.bytes.Bytes.with_capacity(512)
-    out.push_str("<figure class=\"site-media-stage\" style=\"aspect-ratio: $width / $height;\">\n")
-    out.push_str("  <video src=\"${esc_attr(safe_url(video_src))}\" poster=\"${esc_attr(safe_url(poster_src))}\" width=\"$width\" height=\"$height\" autoplay muted loop playsinline preload=\"metadata\" aria-label=\"${esc_attr(alt)}\" data-reduced-motion-video class=\"$cls\"></video>\n")
-    if !poster_src.is_empty() {
-        out.push_str("  <img src=\"${esc_attr(safe_url(poster_src))}\" alt=\"${esc_attr(alt)}\" width=\"$width\" height=\"$height\" loading=\"lazy\" decoding=\"async\" class=\"site-media-fill site-media-poster\">\n")
+    let w_str = u64_dec(options.width)
+    let h_str = u64_dec(options.height)
+    b.element_with("figure", { t =>
+        t.attr("class", "site-media-stage")
+        t.attr("style", "aspect-ratio: $w_str / $h_str;")
+    }) { fig =>
+        fig.element_with("video", { t =>
+            t.attr("src", safe_url(video_src))
+            t.attr("poster", safe_url(poster_src))
+            t.attr("width", w_str)
+            t.attr("height", h_str)
+            t.flag("autoplay")
+            t.flag("muted")
+            t.flag("loop")
+            t.flag("playsinline")
+            t.attr("preload", "metadata")
+            t.attr("aria-label", alt)
+            t.attr("data-reduced-motion-video", "")
+            t.attr("class", cls)
+        }) { _v => }
+        if !poster_src.is_empty() {
+            fig.void_element_with("img", { t =>
+                t.attr("src", safe_url(poster_src))
+                t.attr("alt", alt)
+                t.attr("width", w_str)
+                t.attr("height", h_str)
+                t.attr("loading", "lazy")
+                t.attr("decoding", "async")
+                t.attr("class", "site-media-fill site-media-poster")
+            })
+        }
     }
-    out.push_str("</figure>\n")
-    out.into_str_lossy()
+}
+
+pub fn render_media_image(src: str, alt: str, width: u64, height: u64, priority: bool) -> str {
+    let b = html.Buffer.with_capacity(256)
+    write_media_image(mut b, src, alt, MediaOptions { width, height, priority })
+    b.finish().into_str()
+}
+
+pub fn render_media_layers(layers: Vec<MediaLayer>, fallback_alt: str, width: u64, height: u64, priority: bool) -> str {
+    let b = html.Buffer.with_capacity(512)
+    write_media_layers(mut b, layers, fallback_alt, MediaOptions { width, height, priority })
+    b.finish().into_str()
+}
+
+pub fn render_media_video(video_src: str, poster_src: str, alt: str, width: u64, height: u64) -> str {
+    let b = html.Buffer.with_capacity(512)
+    write_media_video(mut b, video_src, poster_src, alt, MediaOptions { width, height, priority: false })
+    b.finish().into_str()
 }

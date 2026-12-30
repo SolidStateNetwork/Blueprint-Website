@@ -21,12 +21,12 @@ test "shield_text rejects Blood block comments and unsafe keyword" {
     let blk = "/"
     blk.push("* hidden *")
     blk.push("/")
-    let r1 = ssn.lib.shield_text.scan_text_hygiene(blk, false, true, true, 300)
+    let r1 = ssn.lib.shield_text.scan_text_hygiene(blk, .Blood, 300)
     assert r1.errors.len() > 0
 
     let uns = "un"
     uns.push("safe { let x = 1 }")
-    let r2 = ssn.lib.shield_text.scan_text_hygiene(uns, false, true, true, 300)
+    let r2 = ssn.lib.shield_text.scan_text_hygiene(uns, .Blood, 300)
     assert r2.errors.len() > 0
 }
 

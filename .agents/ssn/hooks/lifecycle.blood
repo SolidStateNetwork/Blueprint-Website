@@ -42,7 +42,7 @@ pub fn handle_stop(root: str, stop_hook_active: bool) -> StopResult needs { std.
             let rel = t[3..t.len()].trim()
             if ssn.lib.text.ext_lower(rel) != ".blood" { continue }
             if ssn.lib.fs.read_text_safe(std.path.join(root, rel)) is .Some(txt) {
-                let hyg = ssn.lib.shield_text.scan_text_hygiene(txt, false, true, true, 300)
+                let hyg = ssn.lib.shield_text.scan_text_hygiene(txt, .Blood, 300)
                 if hyg.errors.len() > 0 { flagged += 1 }
             }
         }

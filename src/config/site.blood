@@ -21,7 +21,7 @@ pub struct LegalInfo {
 }
 
 /// Typed Pure-Blood website configuration (no external JSON required).
-pub struct SiteConfig {
+pub struct Config {
     pub brandName: str
     pub brandMark: str
     pub tagline: str
@@ -56,8 +56,8 @@ pub struct AlternateLink {
 }
 
 /// Returns true when the site uses informal German `Du` address register.
-pub fn is_informal(cfg: SiteConfig) -> bool {
-    cfg.addressRegister == "Du"
+pub fn is_informal(config: Config) -> bool {
+    config.addressRegister == "Du"
 }
 
 /// Strips trailing slashes from a canonical domain URL.

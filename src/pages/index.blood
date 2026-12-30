@@ -3,13 +3,13 @@
 
 namespace site
 
-struct Highlight {
+priv struct Highlight {
     number: str
     title: str
     text: str
 }
 
-pub fn render_index_page(cfg: SiteConfig, faqs: Vec<FaqEntry>, css_href: str) -> str {
+pub fn render_index_page(config: Config, faqs: Vec<FaqEntry>, css_href: str) -> str {
     let items: Vec<Highlight> = [
         Highlight {
             number: "01",
@@ -27,38 +27,59 @@ pub fn render_index_page(cfg: SiteConfig, faqs: Vec<FaqEntry>, css_href: str) ->
             text: "Kurze, präzise Beschreibung der dritten Kernleistung mit direktem Weg zur Kontaktaufnahme.",
         },
     ]
-    let body = std.bytes.Bytes.with_capacity(2048)
-    body.push_str("<section class=\"site-hero\">\n  <div class=\"site-container\">\n    <div class=\"site-hero-copy\">\n")
-    body.push_str("      <p class=\"site-eyebrow\">${esc(cfg.brandName)}</p>\n")
-    body.push_str("      <h1 class=\"text-fluid-hero site-hero-title\">${esc(cfg.tagline)}</h1>\n")
-    body.push_str("      <p class=\"site-lead\">Ersetzen Sie diesen Einleitungstext nach dem Ausfüllen von <code>docs/BRIEF.md</code> durch das konkrete Nutzenversprechen für Ihre Besucherinnen und Besucher.</p>\n")
-    body.push_str("      <div class=\"site-actions\">\n")
-    body.push_str("        <a href=\"${esc_attr(safe_url(cfg.ctaHref))}\" class=\"site-btn-primary\">${esc(cfg.ctaLabel)}</a>\n")
-    body.push_str("        <a href=\"#leistungen\" class=\"site-btn-secondary\">Leistungen ansehen</a>\n")
-    body.push_str("      </div>\n    </div>\n  </div>\n</section>\n")
-    body.push_str("<section id=\"leistungen\" class=\"site-section site-section-surface\">\n  <div class=\"site-container\">\n")
-    body.push_str("    <h2 class=\"text-fluid-section\">Leistungen</h2>\n    <div class=\"site-grid-3\">\n")
-    for item in items {
-        body.push_str("      <article class=\"site-card\">\n")
-        body.push_str("        <p class=\"site-eyebrow\">${esc(item.number)}</p>\n")
-        body.push_str("        <h3 class=\"site-card-title\">${esc(item.title)}</h3>\n")
-        body.push_str("        <p class=\"site-card-text\">${esc(item.text)}</p>\n")
-        body.push_str("      </article>\n")
-    }
-    body.push_str("    </div>\n  </div>\n</section>\n")
-    body.push_str("<section id=\"ueber-uns\" class=\"site-section\">\n  <div class=\"site-container\">\n    <div class=\"site-prose-block\">\n")
-    body.push_str("      <h2 class=\"text-fluid-section\">Über uns</h2>\n")
-    body.push_str("      <p class=\"site-card-text\">Platzhalterbereich für Unternehmensprofil, Referenzen oder eine optionale Blood-WebAssembly-Komponente (unter <code>src/</code>).</p>\n")
-    body.push_str("    </div>\n  </div>\n</section>\n")
-    body.push_str(render_faq_section("faq", cfg.locale, faqs, true))
-    body.push_str(render_contact_section(cfg, "kontakt"))
     let meta = PageMeta {
-        title: cfg.brandName.clone(),
-        description: cfg.defaultDescription.clone(),
+        title: config.brandName.clone(),
+        description: config.defaultDescription.clone(),
         pathname: "/",
         css_href: css_href.clone(),
-        locale: cfg.locale.clone(),
+        locale: config.locale.clone(),
         noindex: false,
     }
-    render_layout(cfg, meta, body.into_str_lossy())
+    let b = html.Buffer.with_capacity(4096)
+    write_layout(mut b, config, meta) { mn =>
+        mn.element_with("section", { t => t.attr("class", "site-hero") }) { hero =>
+            hero.element_with("div", { t => t.attr("class", "site-container") }) { cont =>
+                cont.element_with("div", { t => t.attr("class", "site-hero-copy") }) { copy =>
+                    write_badge(mut copy, config.brandName)
+                    copy.element_with("h1", { t => t.attr("class", "text-fluid-hero site-hero-title") }) { h1 =>
+                        h1.text(config.tagline)
+                    }
+                    copy.element_with("p", { t => t.attr("class", "site-lead") }) { p =>
+                        p.text("Ersetzen Sie diesen Einleitungstext nach dem Ausfüllen von ")
+                        p.element_with("code", { _t => }) { c => c.text("docs/BRIEF.md") }
+                        p.text(" durch das konkrete Nutzenversprechen für Ihre Besucherinnen und Besucher.")
+                    }
+                    copy.element_with("div", { t => t.attr("class", "site-actions") }) { act =>
+                        write_button_link(mut act, config.ctaHref, config.ctaLabel, ButtonOptions { kind: .Primary })
+                        write_button_link(mut act, "#leistungen", "Leistungen ansehen", ButtonOptions { kind: .Secondary })
+                    }
+                }
+            }
+        }
+        write_section(mut mn, SectionOptions { id: "leistungen", surface: true, narrow: false }) { sec =>
+            sec.element_with("h2", { t => t.attr("class", "text-fluid-section") }) { h2 => h2.text("Leistungen") }
+            sec.element_with("div", { t => t.attr("class", "site-grid-3") }) { grid =>
+                for item in items {
+                    write_card(mut grid, CardOptions { tone: .Default }) { card =>
+                        card.element_with("p", { t => t.attr("class", "site-eyebrow") }) { p => p.text(item.number) }
+                        card.element_with("h3", { t => t.attr("class", "site-card-title") }) { h3 => h3.text(item.title) }
+                        card.element_with("p", { t => t.attr("class", "site-card-text") }) { p => p.text(item.text) }
+                    }
+                }
+            }
+        }
+        write_section(mut mn, SectionOptions { id: "ueber-uns", surface: false, narrow: false }) { sec =>
+            sec.element_with("div", { t => t.attr("class", "site-prose-block") }) { blk =>
+                blk.element_with("h2", { t => t.attr("class", "text-fluid-section") }) { h2 => h2.text("Über uns") }
+                blk.element_with("p", { t => t.attr("class", "site-card-text") }) { p =>
+                    p.text("Platzhalterbereich für Unternehmensprofil, Referenzen oder eine optionale Blood-WebAssembly-Komponente (unter ")
+                    p.element_with("code", { _t => }) { c => c.text("src/") }
+                    p.text(").")
+                }
+            }
+        }
+        write_faq_section(mut mn, "faq", config.locale, faqs, true)
+        write_contact_section(mut mn, config, "kontakt")
+    }
+    b.finish().into_str()
 }
