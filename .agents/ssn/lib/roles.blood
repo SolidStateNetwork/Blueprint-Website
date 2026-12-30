@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.roles
+
+/// All supported Blueprint workflow roles.
+pub const SUPPORTED_ROLES: [str; 4] = ["developer", "architect", "founder", "pentest"]
+
+/// Role contract seeding outcome.
+pub struct RoleResult {
+    pub roles: Vec<str>
+    pub created: Vec<str>
+    pub skipped: Vec<str>
+}
+
+priv struct RoleSpec {
+    priv id: str
+    priv contract: str
+    priv tmpl: str
+    priv create_only: bool
+    priv headings: Vec<str>
+}
+
+priv fn role_spec(id: str) -> Option<RoleSpec> {
+    if id == "architect" {
+        return .Some(RoleSpec {
+            id: "architect", contract: ".ai/06-domain-glossary.md", tmpl: ".agents/roles/architect.md", create_only: false,
+            headings: ["1. Bounded Contexts & Ownership", "2. Canonical Domain Terms & Avoided Synonyms", "3. Layer & Entrypoint Seam Rules", "4. Rejected-Scope & Non-Goals Ledger"],
+        })
+    }
+    if id == "founder" {
+        return .Some(RoleSpec {
+            id: "founder", contract: ".ai/06-venture-thesis.md", tmpl: ".agents/roles/founder.md", create_only: false,
+            headings: [
+                "1. Problem & Non-Consumption Baseline", "2. Beachhead Segment & Switching Triggers",
+                "3. Evidence-Linked Alternatives & Defensible Gap", "4. Pricing & Unit-Economics Bounds",
+                "5. Distribution & Copycat Moat", "6. Explicit v1 Do-Not-Build Scope Cuts",
+                "7. Pre-Build Falsification Experiment & Numeric Kill Threshold",
+            ],
+        })
+    }
+    if id == "pentest" {
+        return .Some(RoleSpec {
+            id: "pentest", contract: ".ai/06-roe-scope.md", tmpl: ".agents/roles/pentest.md", create_only: true,
+            headings: [
+                "1. Authorization & Engagement Window", "2. In-Scope Targets & Allowed Methods",
+                "3. Out-of-Scope & Forbidden Boundaries", "4. Differential Evidence & Verification Rules",
+            ],
+        })
+    }
+    .None
+}
+
+/// Normalizes role aliases (`dev`, `arch`, `product`, `secops`, `appsec`) fail-closed.
+pub fn normalize_roles(raw: str) -> Result<Vec<str>, str> {
+    let tokens = ssn.lib.text.split_csv(ssn.lib.text.lower(raw))
+    if tokens.len() == 0 { return .Ok(["developer"]) }
+    let out: Vec<str> = []
+    for t in tokens {
+        let canon = if t == "dev" || t == "developer" { "developer" }
+            else if t == "arch" || t == "architect" { "architect" }
+            else if t == "product" || t == "founder" { "founder" }
+            else if t == "secops" || t == "appsec" || t == "pentest" { "pentest" }
+            else { return .Err("Unsupported role \"${t}\". Expected: developer, architect, founder, pentest") }
+        if !ssn.lib.text.vec_contains(out, canon) { out.push(canon.clone()) }
+    }
+    let ordered: Vec<str> = []
+    for r in SUPPORTED_ROLES {
+        if ssn.lib.text.vec_contains(out, r) { ordered.push(r.clone()) }
+    }
+    .Ok(ordered)
+}
+
+/// Seeds opt-in `.ai/06-*.md` role contracts; `pentest` RoE is strictly create-only even under `--force`.
+pub fn apply_roles(root: str, roles: [str], force: bool = false) -> RoleResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    let norm_vec: Vec<str> = []
+    for r in roles { norm_vec.push(r.clone()) }
+    let created: Vec<str> = []
+    let skipped: Vec<str> = []
+    for r in roles {
+        let .Some(spec) = role_spec(r) else { continue }
+        let dst = std.path.join(root, spec.contract)
+        let src = std.path.join(root, spec.tmpl)
+        if ssn.lib.fs.path_exists(dst) {
+            if spec.create_only || !force {
+                skipped.push(spec.contract.clone())
+                continue
+            }
+        }
+        if ssn.lib.fs.read_text_safe(src) is .Some(body) {
+            ssn.lib.fs.write_text_parents(dst, body)?
+            created.push(spec.contract.clone())
+        }
+    }
+    RoleResult { roles: norm_vec, created, skipped }
+}
+
+/// Validates any present `.ai/06-*.md` role contract files for strict frontmatter and required headings.
+pub fn validate_role_contracts(root: str) -> ssn.lib.shield_config.AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let ids: [str; 3] = ["architect", "founder", "pentest"]
+    for id in ids {
+        let .Some(spec) = role_spec(id) else { continue }
+        let full = std.path.join(root, spec.contract)
+        let .Some(raw) = ssn.lib.fs.read_text_safe(full) else { continue }
+        let fm = ssn.lib.parsers.parse_frontmatter_strict(raw)
+        if !fm.ok {
+            for e in fm.errors { errors.push("${spec.contract}: ${e}") }
+        }
+        for h in spec.headings {
+            if !raw.contains("## ${h}") {
+                errors.push("${spec.contract}: missing required heading \"## ${h}\"")
+            }
+        }
+        if id == "pentest" {
+            let keys: [str; 4] = ["allowed_hosts", "allowed_cidrs", "allowed_ports", "allowed_methods"]
+            for k in keys {
+                if !fm.has(k) { errors.push("${spec.contract}: missing RoE field \"${k}\"") }
+            }
+        }
+    }
+    ssn.lib.shield_config.AuditResult { ok: errors.len() == 0, errors, warnings }
+}

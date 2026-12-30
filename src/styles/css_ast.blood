@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// A single CSS declaration (`property: value;`).
+pub struct CssDecl {
+    pub prop: str
+    pub val: str
+}
+
+/// A CSS rule block (`selector { decls }`).
+pub struct CssRule {
+    pub selector: str
+    pub decls: Vec<CssDecl>
+}
+
+/// A self-hosted `@font-face` declaration.
+pub struct FontFace {
+    pub family: str
+    pub style: str
+    pub display: str
+    pub weight: str
+    pub src_url: str
+    pub unicode_range: str
+}
+
+/// A conditional `@media` block containing CSS rules.
+pub struct CssMedia {
+    pub query: str
+    pub rules: Vec<CssRule>
+}
+
+/// Complete typed Pure-Blood stylesheet AST compiled into `dist/_blood/site.<hash>.css`.
+pub struct Stylesheet {
+    pub fonts: Vec<FontFace>
+    pub rules: Vec<CssRule>
+    pub medias: Vec<CssMedia>
+}
+
+/// Constructs a single CSS declaration.
+pub fn decl(prop: str, val: str) -> CssDecl {
+    CssDecl { prop: prop.clone(), val: val.clone() }
+}
+
+/// Constructs a CSS rule block.
+pub fn rule(selector: str, decls: Vec<CssDecl>) -> CssRule {
+    CssRule { selector: selector.clone(), decls: decls.clone() }
+}
+
+/// Constructs a CSS `@media` block.
+pub fn media(query: str, rules: Vec<CssRule>) -> CssMedia {
+    CssMedia { query: query.clone(), rules: rules.clone() }
+}
+
+/// Constructs a CSS `var(--name)` reference.
+pub fn css_var(name: str) -> str {
+    "var($name)"
+}
+
+priv fn render_font_face(mut out: std.bytes.Bytes, ff: FontFace) {
+    out.push_str("@font-face {\n")
+    out.push_str("  font-family: \"${ff.family}\";\n")
+    out.push_str("  font-style: ${ff.style};\n")
+    out.push_str("  font-display: ${ff.display};\n")
+    out.push_str("  font-weight: ${ff.weight};\n")
+    out.push_str("  src: url(\"${ff.src_url}\") format(\"woff2\");\n")
+    out.push_str("  unicode-range: ${ff.unicode_range};\n")
+    out.push_str("}\n\n")
+}
+
+priv fn render_rule(mut out: std.bytes.Bytes, r: CssRule, indent: str) {
+    out.push_str("$indent${r.selector} {\n")
+    for d in r.decls {
+        out.push_str("$indent  ${d.prop}: ${d.val};\n")
+    }
+    out.push_str("$indent}\n")
+}
+
+/// Deterministically renders a typed `Stylesheet` AST to UTF-8 CSS text.
+pub fn render_stylesheet(sheet: Stylesheet) -> str {
+    let out = std.bytes.Bytes.with_capacity(16384)
+    for ff in sheet.fonts {
+        render_font_face(mut out, ff)
+    }
+    for r in sheet.rules {
+        render_rule(mut out, r, "")
+    }
+    for m in sheet.medias {
+        out.push_str("\n@media ${m.query} {\n")
+        for r in m.rules {
+            render_rule(mut out, r, "  ")
+        }
+        out.push_str("}\n")
+    }
+    out.into_str_lossy()
+}

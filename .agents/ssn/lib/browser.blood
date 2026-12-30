@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.browser
+
+/// Minimum supported `blood-browser` version.
+pub const MIN_BROWSER_VERSION: str = "0.1.12"
+
+/// Result of a single browser E2E action or assertion.
+pub struct BrowserReply {
+    pub ok: bool
+    pub is_error: bool
+    pub text: str
+    pub raw_json: str
+}
+
+/// Stateful Playwright-style `blood-browser mcp` stdio session locked to explicit origins.
+pub linear struct Session {
+    priv child: std.sys.IoChild
+    priv next_id: u64
+    priv read_buf: std.bytes.Bytes
+    priv allow_origins: Vec<str>
+    priv closed: bool
+}
+
+/// Discovers the installed `blood-browser` binary path without invoking a shell.
+pub fn find_blood_browser() -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("BLOOD_BROWSER_BIN") is .Some(custom) {
+        let t = custom.trim()
+        if !t.is_empty() && ssn.lib.fs.is_regular_file(t) { return .Some(t) }
+    }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        let local_bin = std.path.join(home, ".local/bin/blood-browser")
+        if ssn.lib.fs.is_regular_file(local_bin) { return .Some(local_bin) }
+        let blood_bin = std.path.join(home, ".blood/bin/blood-browser")
+        if ssn.lib.fs.is_regular_file(blood_bin) { return .Some(blood_bin) }
+    }
+    let sys_paths: [str; 2] = ["/usr/local/bin/blood-browser", "/usr/bin/blood-browser"]
+    for p in sys_paths {
+        if ssn.lib.fs.is_regular_file(p) { return .Some(p.clone()) }
+    }
+    let cmd = std.sys.command("blood-browser")
+    cmd.args = ["version"]
+    let res = ssn.lib.fs.run_cmd_capture(cmd)
+    if res.ok { return .Some("blood-browser") }
+    .None
+}
+
+/// Returns the installed `blood-browser` version string, if available.
+pub fn blood_browser_version() -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(bin) = find_blood_browser() else { return .None }
+    let cmd = std.sys.command(bin)
+    cmd.args = ["version"]
+    let res = ssn.lib.fs.run_cmd_capture(cmd)
+    if !res.ok { return .None }
+    let t = res.stdout.trim()
+    if t.is_empty() { .None } else { .Some(t) }
+}
+
+/// Ensures `url` matches one of the session's explicitly allowed origins.
+pub fn is_origin_allowed(url: str, allow_origins: [str]) -> bool {
+    let .Some((s1, h1, p1)) = ssn.lib.roe.parse_url_origin(url) else { return false }
+    for orig in allow_origins {
+        let .Some((s2, h2, p2)) = ssn.lib.roe.parse_url_origin(orig) else { continue }
+        if s1 == s2 && h1 == h2 && p1 == p2 { return true }
+    }
+    false
+}
+
+/// Opens a loopback-airgapped Playwright-style `blood-browser mcp` session.
+pub fn Session.open_loopback(origin: str, width: u64 = 1280, height: u64 = 800) -> Session needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let .Some((_, host, _)) = ssn.lib.roe.parse_url_origin(origin) else {
+        fail std.sys.io(std.sys.IoKind.Invalid, "Invalid loopback origin URL: ${origin}")
+    }
+    if !ssn.lib.roe.is_loopback_host(host) {
+        fail std.sys.io(std.sys.IoKind.Invalid, "open_loopback refuses non-loopback host: ${host}")
+    }
+    Session.open_with_origins([origin.clone()], width, height, true)?
+}
+
+/// Opens a `blood-browser mcp` session restricted to `allow_origins`.
+pub fn Session.open_with_origins(allow_origins: [str], width: u64 = 1280, height: u64 = 800, allow_private: bool = false) -> Session needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let .Some(bin) = find_blood_browser() else {
+        fail std.sys.io(std.sys.IoKind.NotFound, "blood-browser not found; install v${MIN_BROWSER_VERSION}")
+    }
+    let args: Vec<str> = ["mcp", "--window-size", "${ssn.lib.text.u64_str(width)}x${ssn.lib.text.u64_str(height)}"]
+    let kept: Vec<str> = []
+    for o in allow_origins {
+        args.push("--allow-origin")
+        args.push(o.clone())
+        kept.push(o.clone())
+    }
+    if allow_private { args.push("--allow-private-networks") }
+    let cmd = std.sys.command(bin)
+    cmd.args = args
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    let init_req = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ssn-e2e\",\"version\":\"1.0.0\"}}}\n"
+    let ib: [u8] = init_req
+    let init_ok = try { child.write_all(ib)?; true } catch { std.sys.IoError { .. } => false }
+    if !init_ok {
+        child.abort()
+        fail std.sys.io(std.sys.IoKind.BrokenPipe, "Failed to send initialize to blood-browser")
+    }
+    let sess = Session { child, next_id: 1, read_buf: std.bytes.Bytes.new(), allow_origins: kept, closed: false }
+    let hs_ok = try {
+        let _ = sess.read_line_timeout(15_000_000_000)?
+        let note = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
+        let nb: [u8] = note
+        sess.child.write_all(nb)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !hs_ok {
+        sess.close()
+        fail std.sys.io(std.sys.IoKind.UnexpectedEof, "blood-browser MCP handshake failed")
+    }
+    sess
+}
+
+priv fn Session.read_line_timeout(mut s: Session, timeout_ns: u64) -> str fails { std.sys.IoError } {
+    let line = std.bytes.Bytes.new()
+    let tmp = std.bytes.Bytes.new()
+    let spins: u64 = 0
+    while spins < 2000 {
+        let rb = s.read_buf.view_of()
+        let nl: Option<u64> = .None
+        for i in 0..rb.len {
+            if rb[i] == '\n' { nl = .Some(i); break }
+        }
+        if nl is .Some(pos) {
+            line.push_bytes(rb[0..pos])
+            let rest = rb[(pos + 1)..rb.len].to_vec()
+            s.read_buf.clear()
+            s.read_buf.push_bytes(rest)
+            let out: Option<str> = try { .Some(line.to_str()?) } catch { std.Malformed { .. } => .None }
+            return out ?? ""
+        }
+        tmp.clear()
+        let n = s.child.read_stdout_within(mut tmp, timeout_ns)?
+        if n == 0 {
+            if line.len() > 0 { break }
+            spins += 1
+            if spins > 20 { fail std.sys.io(std.sys.IoKind.UnexpectedEof, "blood-browser closed stdout") }
+            continue
+        }
+        s.read_buf.push_bytes(tmp.view_of())
+        spins += 1
+    }
+    let out: Option<str> = try { .Some(line.to_str()?) } catch { std.Malformed { .. } => .None }
+    out ?? ""
+}
+
+/// Calls an arbitrary `blood-browser` MCP tool over the active stdio session.
+pub fn Session.call_tool(mut s: Session, name: str, args_json: str) -> BrowserReply fails { std.sys.IoError } {
+    let id = s.next_id
+    s.next_id += 1
+    let req = "{\"jsonrpc\":\"2.0\",\"id\":${ssn.lib.text.u64_str(id)},\"method\":\"tools/call\",\"params\":{\"name\":${ssn.lib.text.json_quote(name)},\"arguments\":${args_json}}}\n"
+    let rb: [u8] = req
+    s.child.write_all(rb)?
+    let raw = s.read_line_timeout(30_000_000_000)?
+    let is_err = raw.contains("\"isError\":true") || raw.contains("\"error\":{")
+    let text = extract_mcp_text(raw)
+    BrowserReply { ok: !is_err, is_error: is_err, text, raw_json: raw }
+}
+
+priv fn extract_mcp_text(raw: str) -> str {
+    let cur = std.json.Cursor.new(raw)
+    let res_opt: Option<std.json.Cursor> = try { cur.get_field("result")? } catch { std.json.Bad { .. } => .None }
+    if res_opt is .Some(res) {
+        let cnt_opt: Option<std.json.Cursor> = try { res.get_field("content")? } catch { std.json.Bad { .. } => .None }
+        if cnt_opt is .Some(cnt) {
+            let first_opt: Option<std.json.Cursor> = try { .Some(cnt.index(0)?) } catch { std.json.Bad { .. } => .None }
+            if first_opt is .Some(first) {
+                let t_opt: Option<std.json.Cursor> = try { first.get_field("text")? } catch { std.json.Bad { .. } => .None }
+                if t_opt is .Some(t) {
+                    return try { t.as_str()? } catch { std.json.Bad { .. } => raw.clone() }
+                }
+            }
+        }
+    }
+    raw.clone()
+}
+
+/// Navigates the current tab to `url`, refusing origins outside `allow_origins`.
+pub fn Session.goto(mut s: Session, url: str) -> BrowserReply fails { std.sys.IoError } {
+    if !is_origin_allowed(url, s.allow_origins) {
+        return BrowserReply { ok: false, is_error: true, text: "Origin blocked by session allowlist: ${url}", raw_json: "" }
+    }
+    s.call_tool("goto", "{\"url\":${ssn.lib.text.json_quote(url)}}")?
+}
+
+/// Clicks an element matching CSS `selector`.
+pub fn Session.click(mut s: Session, selector: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("click", "{\"selector\":${ssn.lib.text.json_quote(selector)}}")?
+}
+
+/// Clicks an element matching exact ARIA `role` and accessible `name`.
+pub fn Session.click_role(mut s: Session, role: str, name: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("click", "{\"role\":${ssn.lib.text.json_quote(role)},\"name\":${ssn.lib.text.json_quote(name)}}")?
+}
+
+/// Clicks an element matching visible `text`.
+pub fn Session.click_text(mut s: Session, text: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("click", "{\"text\":${ssn.lib.text.json_quote(text)}}")?
+}
+
+/// Fills an input matched by ARIA `role` and accessible `name`.
+pub fn Session.fill_role(mut s: Session, role: str, name: str, value: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("fill", "{\"role\":${ssn.lib.text.json_quote(role)},\"name\":${ssn.lib.text.json_quote(name)},\"value\":${ssn.lib.text.json_quote(value)}}")?
+}
+
+/// Fills an input matched by CSS `selector`.
+pub fn Session.fill(mut s: Session, selector: str, value: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("fill", "{\"selector\":${ssn.lib.text.json_quote(selector)},\"value\":${ssn.lib.text.json_quote(value)}}")?
+}
+
+/// Fills a secret field by passing only the environment variable name (never plaintext secret).
+pub fn Session.fill_secret(mut s: Session, selector: str, env_name: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("fill", "{\"selector\":${ssn.lib.text.json_quote(selector)},\"secret\":${ssn.lib.text.json_quote(env_name)}}")?
+}
+
+/// Waits for an element with ARIA `role` and `name` within `timeout_ms`.
+pub fn Session.wait_role(mut s: Session, role: str, name: str, timeout_ms: u64 = 5_000) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("wait", "{\"role\":${ssn.lib.text.json_quote(role)},\"name\":${ssn.lib.text.json_quote(name)},\"timeoutMs\":${ssn.lib.text.u64_str(timeout_ms)}}")?
+}
+
+/// Waits for a CSS `selector` within `timeout_ms`.
+pub fn Session.wait_selector(mut s: Session, selector: str, timeout_ms: u64 = 5_000) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("wait", "{\"selector\":${ssn.lib.text.json_quote(selector)},\"timeoutMs\":${ssn.lib.text.u64_str(timeout_ms)}}")?
+}
+
+/// Evaluates page JavaScript and returns its JSON result string.
+pub fn Session.evaluate(mut s: Session, expr: str) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("evaluate", "{\"expression\":${ssn.lib.text.json_quote(expr)}}")?
+}
+
+/// Reads the accessibility tree snapshot including frames and shadow roots.
+pub fn Session.a11y_tree(mut s: Session) -> BrowserReply fails { std.sys.IoError } {
+    s.call_tool("tree", "{}")?
+}
+
+/// Reads rendered HTML for an optional CSS selector.
+pub fn Session.html(mut s: Session, selector: str = "") -> BrowserReply fails { std.sys.IoError } {
+    if selector.is_empty() { return s.call_tool("html", "{}")? }
+    s.call_tool("html", "{\"selector\":${ssn.lib.text.json_quote(selector)}}")?
+}
+
+/// Reads rendered Markdown for an optional CSS selector.
+pub fn Session.markdown(mut s: Session, selector: str = "") -> BrowserReply fails { std.sys.IoError } {
+    if selector.is_empty() { return s.call_tool("markdown", "{}")? }
+    s.call_tool("markdown", "{\"selector\":${ssn.lib.text.json_quote(selector)}}")?
+}
+
+/// Asserts that `selector`'s text contains `expected`.
+pub fn Session.expect_text(mut s: Session, selector: str, expected: str) -> Result<(), str> fails { std.sys.IoError } {
+    let rep = s.evaluate("(document.querySelector(${ssn.lib.text.json_quote(selector)})?.textContent || '')")?
+    if !rep.ok { return .Err("evaluate failed: ${rep.text}") }
+    if !rep.text.contains(expected) {
+        return .Err("Expected selector \"${selector}\" to contain \"${expected}\", got: ${rep.text}")
+    }
+    .Ok(())
+}
+
+/// Closes the session and terminates the `blood-browser` child process cleanly.
+pub fn Session.close(move s: Session) needs { std.sys.Process } {
+    let Session { child, .. } = move s
+    child.abort()
+}
+
+/// Single-shot `blood-browser screenshot` helper (works on Linux, macOS, and Windows x64 CLI).
+pub fn screenshot_html_to_png(html: str, out_path: str, width: u64 = 1280, height: u64 = 800) -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(bin) = find_blood_browser() else {
+        return ssn.lib.fs.GitResult { ok: false, stdout: "", stderr: "blood-browser not installed", status: 127 }
+    }
+    let cmd = std.sys.command(bin)
+    cmd.args = ["screenshot", "--viewport", "${ssn.lib.text.u64_str(width)}x${ssn.lib.text.u64_str(height)}", "--html", html.clone(), "-o", out_path.clone()]
+    ssn.lib.fs.run_cmd_capture(cmd)
+}
+
+/// Single-shot `blood-browser screenshot` against a URL (strictly enforcing `allow_origins` when non-empty).
+pub fn screenshot_url_to_png(url: str, out_path: str, width: u64 = 1280, height: u64 = 800, allow_private: bool = true) -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(bin) = find_blood_browser() else {
+        return ssn.lib.fs.GitResult { ok: false, stdout: "", stderr: "blood-browser not installed", status: 127 }
+    }
+    let args: Vec<str> = ["screenshot", url.clone(), "--viewport", "${ssn.lib.text.u64_str(width)}x${ssn.lib.text.u64_str(height)}", "-o", out_path.clone()]
+    if allow_private { args.push("--allow-private-networks") }
+    let cmd = std.sys.command(bin)
+    cmd.args = args
+    ssn.lib.fs.run_cmd_capture(cmd)
+}
+
+/// Single-shot `blood-browser eval` against inline HTML.
+pub fn eval_html(html: str, script: str) -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(bin) = find_blood_browser() else {
+        return ssn.lib.fs.GitResult { ok: false, stdout: "", stderr: "blood-browser not installed", status: 127 }
+    }
+    let cmd = std.sys.command(bin)
+    cmd.args = ["eval", "--html", html.clone(), "--script", script.clone()]
+    ssn.lib.fs.run_cmd_capture(cmd)
+}

@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.dev.eval_routing
+
+priv struct SkillDoc {
+    name: str
+    invocation: str
+    name_toks: Vec<str>
+    desc_toks: Vec<str>
+    grams: Vec<f64>
+}
+
+priv struct EvalCase {
+    prompt: str
+    expected: str
+}
+
+/// Output metrics of the 26-prompt / 13-skill routing benchmark.
+pub struct RoutingReport {
+    pub ok: bool
+    pub total: u64
+    pub top1_hits: u64
+    pub top1_rate: f64
+    pub wrong_loads: u64
+    pub misses: Vec<str>
+}
+
+priv fn tokenize_words(raw: str) -> Vec<str> {
+    let low = ssn.lib.text.lower(raw)
+    let out: Vec<str> = []
+    let cur = ""
+    for b in std.bytes.of_str(low) {
+        if ssn.lib.text.is_ascii_alnum(b) || b == '-' {
+            cur.push_byte(b & 127)
+        } else if !cur.is_empty() {
+            if cur.len() >= 2 { out.push(cur.clone()) }
+            cur = ""
+        }
+    }
+    if cur.len() >= 2 { out.push(cur) }
+    out
+}
+
+priv fn ngram_vec(raw: str) -> Vec<f64> {
+    let low = ssn.lib.text.lower(raw)
+    let v: Vec<f64> = []
+    for _ in 0..64 { v.push(0.0) }
+    let bytes: Vec<u8> = []
+    for b in std.bytes.of_str(low) {
+        if ssn.lib.text.is_ascii_alnum(b) { bytes.push(b) } else { bytes.push(' ') }
+    }
+    let n = bytes.len()
+    if n >= 3 {
+        for i in 0..(n - 2) {
+            let h = ((bytes[i].to_u64()) * 131 + (bytes[i + 1].to_u64()) * 31 + (bytes[i + 2].to_u64())) % 64
+            v[h] = v[h] + 1.0
+        }
+    }
+    if n >= 4 {
+        for i in 0..(n - 3) {
+            let h = ((bytes[i].to_u64()) * 257 + (bytes[i + 1].to_u64()) * 131 + (bytes[i + 2].to_u64()) * 31 + (bytes[i + 3].to_u64())) % 64
+            v[h] = v[h] + 0.7
+        }
+    }
+    v
+}
+
+priv fn cosine(a: [f64], b: [f64]) -> f64 {
+    let dot = 0.0
+    let na = 0.0
+    let nb = 0.0
+    for i in 0..a.len {
+        dot = dot + a[i] * b[i]
+        na = na + a[i] * a[i]
+        nb = nb + b[i] * b[i]
+    }
+    if na <= 0.0 || nb <= 0.0 { return 0.0 }
+    dot / (std.f64.sqrt(na) * std.f64.sqrt(nb))
+}
+
+priv fn token_overlap_score(q_toks: [str], doc_toks: [str], weight: f64) -> f64 {
+    let score = 0.0
+    for q in q_toks {
+        let tf: f64 = 0.0
+        for d in doc_toks {
+            if d == q { tf = tf + 1.0 }
+            else if q.len() >= 4 && d.len() >= 4 && (d.starts_with(q) || q.starts_with(d)) { tf = tf + 0.45 }
+        }
+        if tf > 0.0 {
+            score = score + weight * (tf * 2.2) / (tf + 1.2)
+        }
+    }
+    score
+}
+
+priv fn default_cases() -> Vec<EvalCase> {
+    [
+        EvalCase { prompt: "Write idiomatic Blood 0.0.28 namespaces, ownership views, capabilities, and package.blood manifests", expected: "ssn-blood" },
+        EvalCase { prompt: "Fix a Blood linear type drop error, std.Tape property test, and workspace.blood Grant entry", expected: "ssn-blood" },
+        EvalCase { prompt: "Write a Playwright-style E2E browser test with role locators click_role fill_role and blood-browser", expected: "ssn-e2e" },
+        EvalCase { prompt: "Verify login form accessibility tree snapshot and screenshot in headless blood-browser end to end", expected: "ssn-e2e" },
+        EvalCase { prompt: "Plan a tracer-bullet vertical slice DAG with TDD red-green-refactor and arch seam audit", expected: "ssn-dev" },
+        EvalCase { prompt: "Generate repo map, run scientific root-cause debugging, and review git diff blast radius", expected: "ssn-dev" },
+        EvalCase { prompt: "Open a GitHub pull request, poll CheckRun and StatusContext CI checks, and squash merge safely", expected: "ssn-ship" },
+        EvalCase { prompt: "Check PR door reversibility One-Way vs Two-Way Door and clean up merged feature branch", expected: "ssn-ship" },
+        EvalCase { prompt: "Audit supply-chain lockfile dependencies, GitHub Actions SHA pinning, and pull_request_target security", expected: "ssn-security" },
+        EvalCase { prompt: "Harden auth input validation, cryptography hygiene, and run security audit on diff", expected: "ssn-security" },
+        EvalCase { prompt: "Author a 17-section DESIGN.md v2 visual system specification with L1-L4 color tiers and typography scale", expected: "ssn-design" },
+        EvalCase { prompt: "Define spacing radius elevation design tokens and brand palette specification in DESIGN.md", expected: "ssn-design" },
+        EvalCase { prompt: "Author and validate a 12-section UX.md v1 app shell route graph and 4-state view matrix", expected: "ssn-ux" },
+        EvalCase { prompt: "Specify responsive breakpoint reflow down to 320px and page archetypes in UX.md", expected: "ssn-ux" },
+        EvalCase { prompt: "Compute damped harmonic spring physics tokens and prefers-reduced-motion Web Animations helpers", expected: "ssn-motion" },
+        EvalCase { prompt: "Generate stiffness damping mass spring CSS linear curve and Blood motion package tokens", expected: "ssn-motion" },
+        EvalCase { prompt: "Run multi-viewport screenshot audit, WCAG 2.1 AA contrast check, offline airgap, and technical SEO", expected: "ssn-visual-audit" },
+        EvalCase { prompt: "Extract live CSS tokens and render a 2x showcase card using headless visual audit", expected: "ssn-visual-audit" },
+        EvalCase { prompt: "Render an offline zero-CDN interactive SVG architecture diagram and loopback annotation review canvas", expected: "ssn-canvas" },
+        EvalCase { prompt: "Compile a PR-delta SVG diagram and serve local human review annotation canvas on 127.0.0.1", expected: "ssn-canvas" },
+        EvalCase { prompt: "Write and synchronize a factual plain-English GitHub README.md by repository archetype with zero hype", expected: "ssn-docs" },
+        EvalCase { prompt: "Update README documentation tables relative links and verified CLI commands", expected: "ssn-docs" },
+        EvalCase { prompt: "Onboard a new client brand website with kickoff metadata domain register and launch readiness", expected: "site-kickoff" },
+        EvalCase { prompt: "Run site-kickoff to replace starter placeholders and prepare client launch checklist", expected: "site-kickoff" },
+        EvalCase { prompt: "Build responsive layout components using --site-* tokens and pure-Blood stylesheet rules", expected: "site-ui" },
+        EvalCase { prompt: "Normalize UI spacing mobile tap targets and WCAG 2.1 AA contrast in site_styles.blood", expected: "site-ui" },
+        EvalCase { prompt: "Write German end-user website copy with consistent Sie or Du address register and Impressum text", expected: "site-copy-de" },
+        EvalCase { prompt: "Review German landing page headlines and Datenschutz copy for tone and anti-hype clarity", expected: "site-copy-de" },
+        EvalCase { prompt: "Add Schema.org JSON-LD Organization WebSite FAQPage metadata sitemap canonical and CRO structure", expected: "site-seo-cro" },
+        EvalCase { prompt: "Optimize technical SEO open graph tags robots sitemap and cookie-free conversion architecture", expected: "site-seo-cro" },
+    ]
+}
+
+/// Evaluates BM25F-style + hashed 3/4-gram RRF routing across all bundled skills.
+pub fn run_routing_eval(root: str) -> RoutingReport needs { std.sys.Fs } {
+    let docs: Vec<SkillDoc> = []
+    for sk in ssn.verify.BUNDLED_SKILLS {
+        let p = std.path.join(root, ".agents/skills/${sk}/SKILL.md")
+        let .Some(raw) = ssn.lib.fs.read_text_safe(p) else { continue }
+        let fm = ssn.lib.parsers.parse_frontmatter_strict(raw)
+        let nm = fm.get("name") ?? sk
+        let desc = fm.get("description") ?? ""
+        let inv = fm.get("invocation") ?? "model"
+        let full_text = "${nm} ${desc} ${raw}"
+        docs.push(SkillDoc {
+            name: nm.clone(),
+            invocation: inv,
+            name_toks: tokenize_words("${nm} ${nm}"),
+            desc_toks: tokenize_words("${desc} ${raw}"),
+            grams: ngram_vec(full_text),
+        })
+    }
+    let cases = default_cases()
+    let top1_hits: u64 = 0
+    let wrong_loads: u64 = 0
+    let misses: Vec<str> = []
+    for tc in cases {
+        let qt = tokenize_words(tc.prompt)
+        let qg = ngram_vec(tc.prompt)
+        let best_name = ""
+        let best_score = -1.0
+        for d in docs {
+            let bm = token_overlap_score(qt, d.name_toks, 2.4) + token_overlap_score(qt, d.desc_toks, 1.0)
+            let cg = cosine(qg, d.grams) * 4.5
+            let score = bm + cg
+            if score > best_score { best_score = score; best_name = d.name.clone() }
+        }
+        if best_name == tc.expected {
+            top1_hits += 1
+        } else {
+            misses.push("expected ${tc.expected}, got ${best_name}: ${tc.prompt}")
+            for d in docs {
+                if d.name == best_name && d.invocation == "user" && tc.expected != d.name {
+                    wrong_loads += 1
+                }
+            }
+        }
+    }
+    let total = cases.len()
+    let rate = if total > 0 { (top1_hits.to_f64()) / (total.to_f64()) } else { 0.0 }
+    RoutingReport { ok: wrong_loads == 0 && rate >= 0.85, total, top1_hits, top1_rate: rate, wrong_loads, misses }
+}
+
+/// CLI entrypoint: `blood run ssn.dev.eval_routing.main -- [--root DIR] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = ssn.dev.repo_map.flag_val_dev(args, "--root") ?? "."
+    let rep = run_routing_eval(root)
+    if ssn.dev.repo_map.has_flag_dev(args, "--json") {
+        std.sys.Stdio.write_out("{\"ok\":${if rep.ok { "true" } else { "false" }},\"total\":${ssn.lib.text.u64_str(rep.total)},\"top1Hits\":${ssn.lib.text.u64_str(rep.top1_hits)},\"top1\":${std.text.show<f64>(rep.top1_rate)},\"wrongLoads\":${ssn.lib.text.u64_str(rep.wrong_loads)},\"misses\":${ssn.dev.repo_map.json_str_arr(rep.misses)}}\n")?
+        return if rep.ok { 0 } else { 1 }
+    }
+    for m in rep.misses { std.sys.Stdio.eprintln("MISS: ${m}") }
+    std.sys.Stdio.write_out("Skill routing eval: ${ssn.lib.text.u64_str(rep.top1_hits)}/${ssn.lib.text.u64_str(rep.total)} top1 (${std.text.show<f64>(rep.top1_rate)}), wrongLoads=${ssn.lib.text.u64_str(rep.wrong_loads)}.\n")?
+    if rep.ok { 0 } else { 1 }
+}

@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+priv fn base_layout_rules() -> Vec<CssRule> {
+    [
+        rule("*, *::before, *::after", [decl("box-sizing", "border-box")]),
+        rule("body", [
+            decl("margin", "0"), decl("min-height", "100vh"), decl("display", "flex"), decl("flex-direction", "column"),
+            decl("background-color", TOK_BG), decl("color", TOK_INK), decl("font-family", TOK_FONT_SANS),
+            decl("line-height", "1.5"), decl("-webkit-font-smoothing", "antialiased"),
+        ]),
+        rule("h1, h2, h3, p, ul, figure", [decl("margin", "0")]),
+        rule("a", [decl("color", "inherit")]),
+        rule("code", [
+            decl("font-family", TOK_FONT_MONO), decl("font-size", "0.9em"),
+            decl("background-color", TOK_SURFACE_MUTED), decl("padding", "0.1rem 0.35rem"), decl("border-radius", TOK_RADIUS_SM),
+        ]),
+        rule(".sr-only", [
+            decl("position", "absolute"), decl("width", "1px"), decl("height", "1px"), decl("padding", "0"),
+            decl("margin", "-1px"), decl("overflow", "hidden"), decl("clip", "rect(0, 0, 0, 0)"),
+            decl("white-space", "nowrap"), decl("border", "0"),
+        ]),
+        rule(".site-skip-link:focus", [
+            decl("position", "fixed"), decl("top", "0.75rem"), decl("left", "0.75rem"), decl("z-index", "50"),
+            decl("width", "auto"), decl("height", "auto"), decl("margin", "0"), decl("overflow", "visible"),
+            decl("clip", "auto"), decl("padding", "0.625rem 1rem"), decl("border-radius", TOK_RADIUS_SM),
+            decl("background-color", TOK_ACCENT), decl("color", TOK_ACCENT_INK),
+            decl("font-size", "0.875rem"), decl("font-weight", "600"), decl("text-decoration", "none"),
+        ]),
+        rule(".site-container", [decl("width", "100%"), decl("max-width", "72rem"), decl("margin-inline", "auto"), decl("padding-inline", "1rem")]),
+        rule(".site-container-narrow", [decl("width", "100%"), decl("max-width", "48rem"), decl("margin-inline", "auto"), decl("padding-inline", "1rem")]),
+        rule(".site-main", [decl("flex", "1 1 auto")]),
+    ]
+}
+
+priv fn header_nav_rules() -> Vec<CssRule> {
+    [
+        rule(".site-header", [decl("border-bottom", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE)]),
+        rule(".site-header-inner", [decl("display", "flex"), decl("align-items", "center"), decl("justify-content", "space-between"), decl("gap", "1rem"), decl("padding-block", "0.75rem")]),
+        rule(".site-brand", [decl("display", "inline-flex"), decl("min-height", "2.75rem"), decl("align-items", "center"), decl("gap", "0.625rem"), decl("font-size", "1rem"), decl("font-weight", "600"), decl("letter-spacing", "-0.02em"), decl("text-decoration", "none")]),
+        rule(".site-brand-mark", [decl("display", "inline-flex"), decl("width", "2rem"), decl("height", "2rem"), decl("flex-shrink", "0"), decl("align-items", "center"), decl("justify-content", "center"), decl("border-radius", TOK_RADIUS_SM), decl("background-color", TOK_ACCENT), decl("color", TOK_ACCENT_INK), decl("font-family", TOK_FONT_MONO), decl("font-size", "0.75rem"), decl("font-weight", "600")]),
+        rule(".site-nav-desktop", [decl("display", "none"), decl("align-items", "center"), decl("gap", "1.5rem"), decl("font-size", "0.875rem"), decl("font-weight", "500")]),
+        rule(".site-nav-link", [decl("display", "inline-flex"), decl("min-height", "2.75rem"), decl("align-items", "center"), decl("color", TOK_INK_MUTED), decl("text-decoration", "none"), decl("transition", "color 150ms ease")]),
+        rule(".site-nav-link:hover", [decl("color", TOK_INK)]),
+        rule(".site-nav-mobile", [decl("position", "relative")]),
+        rule(".site-nav-trigger", [decl("display", "inline-flex"), decl("width", "2.75rem"), decl("height", "2.75rem"), decl("align-items", "center"), decl("justify-content", "center"), decl("border-radius", TOK_RADIUS_SM), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE), decl("color", TOK_INK), decl("cursor", "pointer"), decl("list-style", "none")]),
+        rule(".site-nav-trigger::-webkit-details-marker", [decl("display", "none")]),
+        rule(".site-nav-mobile[open] > summary::before", [decl("content", "\"\""), decl("position", "fixed"), decl("inset", "0"), decl("z-index", "30"), decl("cursor", "default")]),
+        rule(".site-nav-mobile .icon-close, .site-nav-mobile[open] .icon-open", [decl("display", "none")]),
+        rule(".site-nav-mobile[open] .icon-close", [decl("display", "block")]),
+        rule(".site-nav-drawer", [decl("position", "absolute"), decl("right", "0"), decl("top", "100%"), decl("z-index", "40"), decl("margin-top", "0.5rem"), decl("width", "16rem"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE), decl("padding", "0.75rem"), decl("box-shadow", "0 12px 28px var(--site-overlay)")]),
+        rule(".site-nav-drawer ul", [decl("list-style", "none"), decl("padding", "0"), decl("display", "flex"), decl("flex-direction", "column"), decl("gap", "0.25rem"), decl("font-size", "0.875rem"), decl("font-weight", "500")]),
+        rule(".site-nav-drawer a", [decl("display", "flex"), decl("min-height", "2.75rem"), decl("align-items", "center"), decl("border-radius", TOK_RADIUS_SM), decl("padding-inline", "0.75rem"), decl("text-decoration", "none")]),
+        rule(".site-nav-drawer a:hover", [decl("background-color", TOK_SURFACE_MUTED)]),
+        rule(".site-nav-drawer-cta", [decl("margin-top", "0.5rem"), decl("border-top", "1px solid var(--site-border)"), decl("padding-top", "0.5rem")]),
+    ]
+}
+
+priv fn button_type_rules() -> Vec<CssRule> {
+    [
+        rule(".site-btn-primary, .site-btn-secondary", [decl("display", "inline-flex"), decl("min-height", "2.75rem"), decl("min-width", "2.75rem"), decl("align-items", "center"), decl("justify-content", "center"), decl("white-space", "nowrap"), decl("border-radius", TOK_RADIUS_SM), decl("padding", "0.625rem 1.25rem"), decl("font-size", "0.875rem"), decl("font-weight", "600"), decl("font-family", "inherit"), decl("text-decoration", "none"), decl("cursor", "pointer"), decl("transition", "opacity 150ms ease, background-color 150ms ease")]),
+        rule(".site-btn-primary", [decl("border", "1px solid transparent"), decl("background-color", TOK_ACCENT), decl("color", TOK_ACCENT_INK)]),
+        rule(".site-btn-primary:hover", [decl("opacity", "0.9")]),
+        rule(".site-btn-secondary", [decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE), decl("color", TOK_INK)]),
+        rule(".site-btn-secondary:hover", [decl("background-color", TOK_SURFACE_MUTED)]),
+        rule(".site-eyebrow", [decl("font-family", TOK_FONT_MONO), decl("font-size", "0.75rem"), decl("font-weight", "600"), decl("letter-spacing", "0.08em"), decl("text-transform", "uppercase"), decl("color", TOK_ACCENT)]),
+        rule(".site-eyebrow-muted", [decl("font-family", TOK_FONT_MONO), decl("font-size", "0.75rem"), decl("font-weight", "500"), decl("letter-spacing", "0.06em"), decl("text-transform", "uppercase"), decl("color", TOK_INK_MUTED)]),
+        rule(".text-fluid-hero", [decl("font-size", TOK_TEXT_HERO), decl("line-height", "1.12"), decl("letter-spacing", "-0.025em"), decl("font-weight", "700"), decl("overflow-wrap", "break-word")]),
+        rule(".text-fluid-section", [decl("font-size", TOK_TEXT_SECTION), decl("line-height", "1.2"), decl("letter-spacing", "-0.02em"), decl("font-weight", "700"), decl("overflow-wrap", "break-word")]),
+    ]
+}
+
+priv fn section_component_rules() -> Vec<CssRule> {
+    [
+        rule(".site-hero", [decl("padding-block", "3.5rem")]),
+        rule(".site-hero-copy", [decl("max-width", "48rem")]),
+        rule(".site-hero-title", [decl("margin-top", "1rem")]),
+        rule(".site-lead", [decl("margin-top", "1.25rem"), decl("font-size", "1rem"), decl("line-height", "1.65"), decl("color", TOK_INK_MUTED)]),
+        rule(".site-actions", [decl("margin-top", "2rem"), decl("display", "flex"), decl("flex-direction", "column"), decl("gap", "0.75rem")]),
+        rule(".site-actions-center", [decl("justify-content", "center")]),
+        rule(".site-section", [decl("border-top", "1px solid var(--site-border)"), decl("padding-block", "3.5rem"), decl("scroll-margin-top", "5rem")]),
+        rule(".site-section-surface", [decl("background-color", TOK_SURFACE)]),
+        rule(".site-grid-3", [decl("margin-top", "2rem"), decl("display", "grid"), decl("grid-template-columns", "1fr"), decl("gap", "1.5rem")]),
+        rule(".site-card", [decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_BG), decl("padding", "1.5rem")]),
+        rule(".site-card-title", [decl("margin-top", "0.75rem"), decl("font-size", "1.125rem"), decl("font-weight", "600")]),
+        rule(".site-card-text", [decl("margin-top", "0.5rem"), decl("font-size", "0.875rem"), decl("line-height", "1.6"), decl("color", TOK_INK_MUTED)]),
+        rule(".site-prose-block", [decl("max-width", "42rem")]),
+        rule(".site-faq-wrap", [decl("max-width", "48rem")]),
+        rule(".site-faq-list", [decl("margin-top", "2rem"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE), decl("overflow", "hidden")]),
+        rule(".site-faq-item", [decl("padding", "1.25rem")]),
+        rule(".site-faq-item + .site-faq-item", [decl("border-top", "1px solid var(--site-border)")]),
+        rule(".site-faq-summary", [decl("display", "flex"), decl("min-height", "2.75rem"), decl("align-items", "center"), decl("justify-content", "space-between"), decl("gap", "1rem"), decl("font-size", "1rem"), decl("font-weight", "600"), decl("cursor", "pointer"), decl("list-style", "none")]),
+        rule(".site-faq-summary::-webkit-details-marker", [decl("display", "none")]),
+        rule(".site-faq-chevron", [decl("width", "1.25rem"), decl("height", "1.25rem"), decl("flex-shrink", "0"), decl("color", TOK_INK_MUTED), decl("transition", "transform 150ms ease")]),
+        rule(".site-faq-item[open] .site-faq-chevron", [decl("transform", "rotate(180deg)")]),
+        rule(".site-faq-answer", [decl("margin-top", "0.75rem"), decl("font-size", "0.9375rem"), decl("line-height", "1.6"), decl("color", TOK_INK_MUTED)]),
+    ]
+}
+
+priv fn contact_legal_footer_rules() -> Vec<CssRule> {
+    [
+        rule(".site-contact-grid", [decl("display", "grid"), decl("grid-template-columns", "1fr"), decl("gap", "2.5rem")]),
+        rule(".site-contact-info", [decl("max-width", "42rem")]),
+        rule(".site-contact-card", [decl("margin-top", "1.5rem"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_BG), decl("padding", "1.25rem")]),
+        rule(".site-contact-value", [decl("margin-top", "0.25rem"), decl("font-size", "1rem"), decl("font-weight", "600"), decl("overflow-wrap", "anywhere")]),
+        rule(".site-contact-phone", [decl("margin-top", "1rem"), decl("border-top", "1px solid var(--site-border)"), decl("padding-top", "1rem")]),
+        rule(".site-contact-tel", [decl("display", "inline-flex"), decl("min-height", "2.75rem"), decl("align-items", "center"), decl("font-size", "1rem"), decl("font-weight", "600"), decl("text-decoration", "underline"), decl("font-variant-numeric", "tabular-nums")]),
+        rule(".site-status-line", [decl("margin-top", "0.5rem"), decl("min-height", "1.25rem"), decl("font-size", "0.75rem"), decl("font-weight", "500"), decl("color", TOK_SUCCESS)]),
+        rule(".site-status-error", [decl("color", TOK_DANGER)]),
+        rule(".site-form", [decl("display", "flex"), decl("flex-direction", "column"), decl("gap", "1.25rem"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_BG), decl("padding", "1.5rem")]),
+        rule(".site-label", [decl("display", "block"), decl("font-size", "0.875rem"), decl("font-weight", "500")]),
+        rule(".site-input, .site-textarea", [decl("margin-top", "0.375rem"), decl("display", "block"), decl("width", "100%"), decl("border-radius", TOK_RADIUS_SM), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE), decl("color", TOK_INK), decl("font-family", "inherit"), decl("font-size", "1rem"), decl("padding", "0.5rem 0.875rem")]),
+        rule(".site-input", [decl("min-height", "2.75rem")]),
+        rule(".site-checkbox-row", [decl("display", "flex"), decl("min-height", "2.75rem"), decl("align-items", "flex-start"), decl("gap", "0.75rem"), decl("font-size", "0.875rem"), decl("line-height", "1.55"), decl("color", TOK_INK_MUTED), decl("cursor", "pointer")]),
+        rule(".site-checkbox-row input", [decl("width", "2.75rem"), decl("height", "2.75rem"), decl("padding", "0.75rem"), decl("flex-shrink", "0"), decl("accent-color", TOK_ACCENT)]),
+        rule(".site-honeypot", [decl("display", "none")]),
+        rule(".site-legal", [decl("padding-block", "4rem")]),
+        rule(".site-legal h1", [decl("font-size", "1.875rem"), decl("line-height", "1.2"), decl("letter-spacing", "-0.02em"), decl("font-weight", "700")]),
+        rule(".site-legal-list", [decl("margin-top", "2.5rem"), decl("display", "flex"), decl("flex-direction", "column"), decl("gap", "1.5rem"), decl("font-size", "0.875rem"), decl("line-height", "1.65")]),
+        rule(".site-legal-list h2", [decl("font-size", "1rem"), decl("font-weight", "600")]),
+        rule(".site-legal-list p", [decl("margin-top", "0.5rem"), decl("color", TOK_INK_MUTED)]),
+        rule(".site-not-found", [decl("padding-block", "6rem"), decl("text-align", "center")]),
+        rule(".site-not-found h1", [decl("margin-top", "0.75rem"), decl("font-size", "1.875rem"), decl("font-weight", "700"), decl("letter-spacing", "-0.02em")]),
+        rule(".site-consent-stage", [decl("position", "relative"), decl("width", "100%"), decl("overflow", "hidden"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE_MUTED)]),
+        rule(".site-consent-stage > summary", [decl("list-style", "none"), decl("cursor", "pointer")]),
+        rule(".site-consent-stage > summary::-webkit-details-marker", [decl("display", "none")]),
+        rule(".site-consent-stage[open] > summary", [decl("display", "none")]),
+        rule(".site-consent-inner", [decl("display", "flex"), decl("height", "100%"), decl("width", "100%"), decl("flex-direction", "column"), decl("align-items", "center"), decl("justify-content", "center"), decl("padding", "1.5rem"), decl("text-align", "center"), decl("gap", "0.75rem")]),
+        rule(".site-consent-iframe", [decl("width", "100%"), decl("min-height", "18rem"), decl("height", "100%"), decl("border", "0"), decl("display", "block")]),
+        rule(".site-media-stage", [decl("position", "relative"), decl("overflow", "hidden"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE_MUTED)]),
+        rule(".site-media-fill", [decl("width", "100%"), decl("height", "100%"), decl("object-fit", "cover"), decl("display", "block")]),
+        rule(".site-media-layer", [decl("position", "absolute"), decl("inset", "0"), decl("width", "100%"), decl("height", "100%"), decl("object-fit", "contain")]),
+        rule(".site-media-poster", [decl("display", "none")]),
+        rule(".site-footer", [decl("border-top", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE)]),
+        rule(".site-footer-inner", [decl("display", "flex"), decl("flex-direction", "column"), decl("gap", "0.75rem"), decl("padding-block", "2rem"), decl("font-size", "0.875rem"), decl("color", TOK_INK_MUTED)]),
+        rule(".site-footer-nav", [decl("display", "flex"), decl("flex-wrap", "wrap"), decl("align-items", "center"), decl("gap", "1.25rem")]),
+        rule(".site-footer-nav a", [decl("display", "inline-flex"), decl("min-height", "2.75rem"), decl("align-items", "center"), decl("text-decoration", "none")]),
+        rule(".site-footer-nav a:hover", [decl("color", TOK_INK)]),
+    ]
+}
+
+priv fn responsive_medias() -> Vec<CssMedia> {
+    [
+        media("(min-width: 40rem)", [
+            rule(".site-container, .site-container-narrow", [decl("padding-inline", "1.5rem")]),
+            rule(".site-hero", [decl("padding-block", "6rem")]),
+            rule(".site-section", [decl("padding-block", "4rem")]),
+            rule(".site-actions", [decl("flex-direction", "row"), decl("flex-wrap", "wrap")]),
+            rule(".site-faq-item", [decl("padding", "1.5rem")]),
+            rule(".site-footer-inner", [decl("flex-direction", "row"), decl("align-items", "center"), decl("justify-content", "space-between")]),
+        ]),
+        media("(min-width: 48rem)", [
+            rule(".site-nav-desktop", [decl("display", "flex")]),
+            rule(".site-nav-mobile", [decl("display", "none")]),
+            rule(".site-grid-3", [decl("grid-template-columns", "repeat(3, minmax(0, 1fr))")]),
+        ]),
+        media("(min-width: 64rem)", [
+            rule(".site-contact-grid-with-form", [decl("grid-template-columns", "5fr 7fr")]),
+        ]),
+    ]
+}
+
+/// Builds the complete Pure-Blood stylesheet combining tokens, layout, components, and responsive rules.
+pub fn build_site_stylesheet() -> str {
+    let rules = token_rules()
+    for r in base_layout_rules() { rules.push(r.clone()) }
+    for r in header_nav_rules() { rules.push(r.clone()) }
+    for r in button_type_rules() { rules.push(r.clone()) }
+    for r in section_component_rules() { rules.push(r.clone()) }
+    for r in contact_legal_footer_rules() { rules.push(r.clone()) }
+    let medias = token_medias()
+    for m in responsive_medias() { medias.push(m.clone()) }
+    render_stylesheet(Stylesheet { fonts: self_hosted_fonts(), rules, medias })
+}

@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.shield_text
+
+/// A detected unsafe Unicode finding.
+pub struct UnicodeHit {
+    pub kind: str
+    pub code_point: str
+    pub line: u64
+    pub column: u64
+}
+
+/// A detected personal filesystem path leak.
+pub struct PathHit {
+    pub path: str
+    pub username: str
+    pub line: u64
+}
+
+/// Result of text hygiene scanning.
+pub struct HygieneResult {
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+}
+
+/// Result of memory payload sanitization.
+pub struct SanitizeResult {
+    pub ok: bool
+    pub reasons: Vec<str>
+}
+
+priv const SAFE_USERS: [str; 11] = [
+    "user", "username", "yourname", "yourusername", "your-username",
+    "example", "me", "you", "runner", "ubuntu", "vscode",
+]
+
+priv fn u32_hex_cp(cp: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let db: [u8] = digits
+    let out = ""
+    let v = cp
+    while v > 0 {
+        let nib = (v & 0xf).to_u64()
+        let next = digits[nib..(nib + 1)].clone()
+        next.push(out)
+        out = next
+        v = v >> 4
+    }
+    while out.len() < 4 {
+        let p = "0"
+        p.push(out)
+        out = p
+    }
+    let _ = db
+    "U+${out}"
+}
+
+priv fn is_pictographic_cp(cp: u32) -> bool {
+    (cp >= 0x2600 && cp <= 0x27bf) || (cp >= 0x1f300 && cp <= 0x1faff) || cp == 0x23f0 || cp == 0x23f3 || cp == 0x2705 || cp == 0x274c
+}
+
+priv fn is_emoji_join_left(cp: u32) -> bool {
+    cp == 0xfe0f || (cp >= 0x1f3fb && cp <= 0x1f3ff) || is_pictographic_cp(cp)
+}
+
+priv fn is_keycap_base(cp: u32) -> bool {
+    cp == '#' || cp == '*' || (cp >= '0' && cp <= '9')
+}
+
+/// Scans text for Trojan Source bidi controls, Unicode Tags, invisible fillers, and stray zero-width chars.
+pub fn scan_unicode_safety(text: str) -> Vec<UnicodeHit> {
+    let cps: Vec<u32> = []
+    for c in text.chars() {
+        let u: u32 = c
+        cps.push(u)
+    }
+    let hits: Vec<UnicodeHit> = []
+    let line: u64 = 1
+    let col: u64 = 1
+    for i in 0..cps.len() {
+        let cp = cps[i]
+        if cp == '\n' { line += 1; col = 1; continue }
+        let has_prev = i > 0
+        let prev: u32 = if has_prev { cps[i - 1] } else { 0 }
+        let has_next = i + 1 < cps.len()
+        let next: u32 = if has_next { cps[i + 1] } else { 0 }
+        let kind = ""
+        if (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069) {
+            kind = "trojan-bidi"
+        } else if cp >= 0xe0000 && cp <= 0xe007f {
+            kind = "unicode-tag"
+        } else if cp == 0x115f || cp == 0x1160 || cp == 0x180e || cp == 0x3164 || (cp >= 0x2060 && cp <= 0x2064) || (cp >= 0xfe00 && cp <= 0xfe0e) || (cp >= 0xe0100 && cp <= 0xe01ef) {
+            kind = "invisible-filler"
+        } else if cp == 0xfeff && i > 0 {
+            kind = "mid-file-bom"
+        } else if cp == 0x200b || cp == 0x200c {
+            kind = "zero-width"
+        } else if cp == 0x200d && !(has_prev && has_next && is_emoji_join_left(prev) && is_pictographic_cp(next)) {
+            kind = "zero-width-joiner"
+        } else if cp == 0xfe0f {
+            let keycap = has_prev && has_next && is_keycap_base(prev) && next == 0x20e3
+            if !(has_prev && is_pictographic_cp(prev)) && !keycap {
+                kind = "variation-selector"
+            }
+        }
+        if !kind.is_empty() {
+            hits.push(UnicodeHit { kind, code_point: u32_hex_cp(cp), line, column: col })
+        }
+        col += 1
+    }
+    hits
+}
+
+priv fn has_cjk(text: str) -> bool {
+    for c in text.chars() {
+        let u: u32 = c
+        if (u >= 0x3400 && u <= 0x9fff) || (u >= 0xf900 && u <= 0xfaff) { return true }
+    }
+    false
+}
+
+priv fn is_token_char(b: u8) -> bool {
+    ssn.lib.text.is_ascii_alnum(b) || b == '_' || b == '-'
+}
+
+priv fn is_user_char(b: u8) -> bool {
+    ssn.lib.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-'
+}
+
+priv fn has_prefix_run(text: str, prefix: str, min_tail: u64, allow_hyphen: bool) -> bool {
+    let cursor: u64 = 0
+    let bs: [u8] = text
+    while cursor < bs.len {
+        let pos = try { text.find_from(prefix, cursor)? } catch { std.NotFound => return false }
+        let start = pos + prefix.len()
+        let j = start
+        while j < bs.len && (ssn.lib.text.is_ascii_alnum(bs[j]) || bs[j] == '_' || (allow_hyphen && bs[j] == '-')) {
+            j += 1
+        }
+        if j - start >= min_tail { return true }
+        cursor = if start > cursor { start } else { cursor + 1 }
+    }
+    false
+}
+
+/// Checks `text` for hardcoded secret patterns and returns matching rule names.
+pub fn scan_secrets(text: str) -> Vec<str> {
+    let hits: Vec<str> = []
+    let pk_a = "-----BEGIN "
+    let pk_b = "PRIVATE "
+    pk_b.push("KEY-----")
+    if text.contains(pk_a) && text.contains(pk_b) { hits.push("Private Key Block") }
+    if has_prefix_run(text, "sk-ant-", 32, true) { hits.push("Anthropic API Key") }
+    if has_prefix_run(text, "sk-proj-", 32, true) { hits.push("OpenAI API Key") }
+    if has_prefix_run(text, "ghp_", 36, false) || has_prefix_run(text, "gho_", 36, false) || has_prefix_run(text, "ghu_", 36, false) || has_prefix_run(text, "ghs_", 36, false) || has_prefix_run(text, "ghr_", 36, false) {
+        hits.push("GitHub Classic PAT")
+    }
+    if has_prefix_run(text, "github_pat_", 22, false) { hits.push("GitHub Fine-Grained PAT") }
+    if has_prefix_run(text, "AIza", 35, true) { hits.push("Google API Key") }
+    if has_prefix_run(text, "AKIA", 16, false) { hits.push("AWS Access Key ID") }
+    if has_prefix_run(text, "sk_live_", 24, false) { hits.push("Stripe Live Secret Key") }
+    if has_prefix_run(text, "xoxb-", 10, true) || has_prefix_run(text, "xoxp-", 10, true) { hits.push("Slack Token") }
+    if has_prefix_run(text, "npm_", 36, false) { hits.push("npm Access Token") }
+    if has_prefix_run(text, "hf_", 28, false) { hits.push("HuggingFace Token") }
+    if has_prefix_run(text, "xai-", 24, true) { hits.push("xAI API Key") }
+    if has_prefix_run(text, "dop_v1_", 64, false) { hits.push("DigitalOcean PAT") }
+    hits
+}
+
+priv fn scan_prefix_paths(text: str, needle: str, sep: u8, mut out: Vec<PathHit>) {
+    let lines = ssn.lib.text.split_lines(text)
+    for li in 0..lines.len() {
+        let line = lines[li]
+        let lb: [u8] = line
+        let cur: u64 = 0
+        while cur < lb.len {
+            let pos = try { line.find_from(needle, cur)? } catch { std.NotFound => break }
+            let ustart = pos + needle.len()
+            if ustart >= lb.len || !ssn.lib.text.is_ascii_alpha(lb[ustart]) { cur = ustart; continue }
+            let uend = ustart
+            while uend < lb.len && is_user_char(lb[uend]) { uend += 1 }
+            let user = line[ustart..uend].clone()
+            let _ = sep
+            if !ssn.lib.text.vec_contains(SAFE_USERS, ssn.lib.text.lower(user)) {
+                out.push(PathHit { path: line[pos..uend].clone(), username: user, line: li + 1 })
+            }
+            cur = uend
+        }
+    }
+}
+
+/// Detects personal `/Users/<name>`, `/home/<name>`, and `C:\Users\<name>` paths.
+pub fn scan_personal_paths(text: str) -> Vec<PathHit> {
+    let hits: Vec<PathHit> = []
+    scan_prefix_paths(text, "/Users/", '/', mut hits)
+    scan_prefix_paths(text, "/home/", '/', mut hits)
+    scan_prefix_paths(text, ":\\Users\\", '\\', mut hits)
+    hits
+}
+
+priv fn has_merge_conflict(text: str, is_markdown: bool) -> bool {
+    let lines = ssn.lib.text.split_lines(text)
+    let in_fence = false
+    for line in lines {
+        let t = line.trim()
+        if is_markdown && (t.starts_with("```") || t.starts_with("~~~")) { in_fence = !in_fence; continue }
+        if is_markdown && in_fence { continue }
+        if line.starts_with("<<<<<<< ") || line.starts_with(">>>>>>> ") { return true }
+    }
+    false
+}
+
+priv fn contains_blood_block_comment_or_unsafe(text: str) -> (bool, bool) {
+    let bad_comment = false
+    let bad_unsafe = false
+    let lines = ssn.lib.text.split_lines(text)
+    for line in lines {
+        let t = line.trim()
+        if t.starts_with("//") { continue }
+        let bs: [u8] = line
+        let in_str = false
+        let i: u64 = 0
+        while i < bs.len {
+            if in_str && bs[i] == '\\' { i += 2; continue }
+            if bs[i] == '"' { in_str = !in_str; i += 1; continue }
+            if !in_str && i + 1 < bs.len && bs[i] == '/' && bs[i + 1] == '/' { break }
+            if !in_str && i + 1 < bs.len && bs[i] == '/' && bs[i + 1] == '*' { bad_comment = true }
+            if !in_str && i + 6 <= bs.len && bs[i] == 'u' && bs[i + 1] == 'n' && bs[i + 2] == 's' && bs[i + 3] == 'a' && bs[i + 4] == 'f' && bs[i + 5] == 'e' {
+                let left_ok = i == 0 || !is_token_char(bs[i - 1])
+                let right_ok = i + 6 == bs.len || !is_token_char(bs[i + 6])
+                if left_ok && right_ok { bad_unsafe = true }
+            }
+            i += 1
+        }
+    }
+    (bad_comment, bad_unsafe)
+}
+
+/// Performs full text, secret, Unicode, path, stub, probe, and Blood-syntax hygiene checks.
+pub fn scan_text_hygiene(content: str, is_markdown: bool, is_code: bool, is_blood: bool, max_lines: u64 = 300) -> HygieneResult {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    for name in scan_secrets(content) {
+        errors.push("Potential hardcoded secret (${name})")
+    }
+    for u in scan_unicode_safety(content) {
+        errors.push("Unsafe Unicode (${u.kind} ${u.code_point}) at ${ssn.lib.text.u64_str(u.line)}:${ssn.lib.text.u64_str(u.column)}")
+    }
+    if has_cjk(content) { errors.push("Non-English (CJK) characters detected") }
+    if has_merge_conflict(content, is_markdown) { errors.push("Unresolved Git merge conflict marker") }
+    for leak in scan_personal_paths(content) {
+        errors.push("Personal filesystem path \"${leak.path}\" at line ${ssn.lib.text.u64_str(leak.line)}")
+    }
+    if is_code {
+        let stub_needle = "TO"
+        stub_needle.push("DO: implement later")
+        let probe_needle = "[SSN-"
+        probe_needle.push("DBG-")
+        if ssn.lib.text.contains_ci(content, stub_needle) {
+            errors.push("Forbidden unfinished production stub marker")
+        }
+        if content.contains(probe_needle) {
+            errors.push("Forbidden leftover diagnostic debug probe marker")
+        }
+        if is_blood {
+            let (has_bc, has_u) = contains_blood_block_comment_or_unsafe(content)
+            if has_bc { errors.push("Forbidden /* */ block comment in Blood source") }
+            if has_u { errors.push("Forbidden unsafe keyword in Blood source") }
+        }
+        let nlines = ssn.lib.text.count_lines(content)
+        if nlines > max_lines {
+            warnings.push("File exceeds ${ssn.lib.text.u64_str(max_lines)} lines (${ssn.lib.text.u64_str(nlines)} lines)")
+        }
+    }
+    HygieneResult { errors, warnings }
+}
+
+/// Validates that memory records contain no secrets, unsafe Unicode, NUL bytes, or comment overrides.
+pub fn sanitize_memory_payload(text: str) -> SanitizeResult {
+    let reasons: Vec<str> = []
+    if text.len() > 65_536 { reasons.push("Payload exceeds 64 KiB limit") }
+    let bs: [u8] = text
+    for b in bs {
+        if b == 0 { reasons.push("Payload contains NUL byte"); break }
+    }
+    for name in scan_secrets(text) { reasons.push("Contains secret pattern: ${name}") }
+    for u in scan_unicode_safety(text) { reasons.push("Contains unsafe Unicode ${u.kind} (${u.code_point})") }
+    let low = ssn.lib.text.lower(text)
+    if low.contains("<!--") && (low.contains("ignore all") || low.contains("override") || low.contains("do not tell")) {
+        reasons.push("Contains hidden comment instruction override")
+    }
+    SanitizeResult { ok: reasons.len() == 0, reasons }
+}

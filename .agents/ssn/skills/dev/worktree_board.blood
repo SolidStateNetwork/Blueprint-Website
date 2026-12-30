@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.dev.worktree_board
+
+/// Maximum allowed byte size for `AGENTS.md`.
+pub const MAX_AGENTS_BYTES: u64 = 8_192
+
+/// Worktree entry parsed from `git worktree list --porcelain`.
+pub struct WorktreeInfo {
+    pub path: str
+    pub branch: str
+}
+
+/// Summary of doc budget, link integrity, and worktree board checks.
+pub struct BoardReport {
+    pub ok: bool
+    pub agents_bytes: u64
+    pub worktrees: Vec<WorktreeInfo>
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+}
+
+priv fn parse_worktrees(porcelain: str) -> Vec<WorktreeInfo> {
+    let out: Vec<WorktreeInfo> = []
+    let cur_path = ""
+    let cur_branch = "detached"
+    for line in ssn.lib.text.split_lines(porcelain) {
+        let t = line.trim()
+        if t.starts_with("worktree ") {
+            if !cur_path.is_empty() { out.push(WorktreeInfo { path: cur_path.clone(), branch: cur_branch.clone() }) }
+            cur_path = t[9..t.len()].clone()
+            cur_branch = "detached"
+        } else if t.starts_with("branch ") {
+            let b = t[7..t.len()].clone()
+            cur_branch = if b.starts_with("refs/heads/") { b[11..b.len()].clone() } else { b }
+        }
+    }
+    if !cur_path.is_empty() { out.push(WorktreeInfo { path: cur_path, branch: cur_branch }) }
+    out
+}
+
+/// Audits `AGENTS.md` size budget, relative Markdown links, and zero-touch git worktrees.
+pub fn run_board_audit(root: str) -> BoardReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let agents_bytes: u64 = 0
+    let agents_path = std.path.join(root, "AGENTS.md")
+    if ssn.lib.fs.read_text_safe(agents_path) is .Some(ag) {
+        agents_bytes = ag.len()
+        if agents_bytes > MAX_AGENTS_BYTES {
+            errors.push("AGENTS.md is ${ssn.lib.text.u64_str(agents_bytes)} bytes (limit ${ssn.lib.text.u64_str(MAX_AGENTS_BYTES)})")
+        }
+    } else {
+        errors.push("Missing AGENTS.md")
+    }
+    let md_files: Vec<str> = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "README.md"]
+    let sk_dir = std.path.join(root, ".agents/skills")
+    if ssn.lib.fs.is_dir(sk_dir) {
+        let ents: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(sk_dir)? } catch { std.sys.IoError { .. } => [] }
+        for e in ents { md_files.push(".agents/skills/${e.name}/SKILL.md") }
+    }
+    for rel in md_files {
+        let full = std.path.join(root, rel)
+        let .Some(body) = ssn.lib.fs.read_text_safe(full) else { continue }
+        let res = ssn.lib.shield_config.audit_markdown_safety(root, full, rel, body)
+        for e in res.errors { errors.push("${rel}: ${e}") }
+        for w in res.warnings { warnings.push("${rel}: ${w}") }
+    }
+    let wts: Vec<WorktreeInfo> = []
+    let wr = ssn.lib.fs.run_git(root, ["worktree", "list", "--porcelain"])
+    if wr.ok { wts = parse_worktrees(wr.stdout) }
+    BoardReport { ok: errors.len() == 0, agents_bytes, worktrees: wts, errors, warnings }
+}
+
+/// CLI entrypoint: `blood run ssn.dev.worktree_board.main -- [--board] [--strict] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = ssn.dev.repo_map.flag_val_dev(args, "--root") ?? "."
+    let strict = ssn.dev.repo_map.has_flag_dev(args, "--strict")
+    let rep = run_board_audit(root)
+    let ok = rep.ok && (!strict || rep.warnings.len() == 0)
+    if ssn.dev.repo_map.has_flag_dev(args, "--json") {
+        let wt_json = "["
+        for i in 0..rep.worktrees.len() {
+            if i > 0 { wt_json.push(",") }
+            wt_json.push("{\"path\":${ssn.lib.text.json_quote(rep.worktrees[i].path)},\"branch\":${ssn.lib.text.json_quote(rep.worktrees[i].branch)}}")
+        }
+        wt_json.push("]")
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"agentsBytes\":${ssn.lib.text.u64_str(rep.agents_bytes)},\"maxAgentsBytes\":${ssn.lib.text.u64_str(MAX_AGENTS_BYTES)},\"worktrees\":${wt_json},\"errors\":${ssn.dev.repo_map.json_str_arr(rep.errors)},\"warnings\":${ssn.dev.repo_map.json_str_arr(rep.warnings)}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    for e in rep.errors { std.sys.Stdio.eprintln("ERROR: ${e}") }
+    for w in rep.warnings { std.sys.Stdio.eprintln("WARN: ${w}") }
+    std.sys.Stdio.write_out("Worktree board: AGENTS.md ${ssn.lib.text.u64_str(rep.agents_bytes)}/${ssn.lib.text.u64_str(MAX_AGENTS_BYTES)} B, ${ssn.lib.text.u64_str(rep.worktrees.len())} worktree(s), ${ssn.lib.text.u64_str(rep.errors.len())} error(s).\n")?
+    if ok { 0 } else { 1 }
+}

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+/// Pure-Blood static website generator, typed stylesheet AST, wasm island, and HTTP server.
+Package {
+    name: "site"
+    entry: "site.main"
+    caps: [.Fs, .Net, .Stdio, .Env, .Process, .Clock]
+    test_caps: [.Fs, .Net, .Stdio, .Env, .Process, .Clock]
+    deps: [
+        Dep { name: "html", source: .Blood }
+    ]
+}

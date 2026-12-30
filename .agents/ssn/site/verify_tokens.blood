@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.site.verify_tokens
+
+priv fn has_raw_hex_color(line: str) -> Option<str> {
+    let b: [u8] = line
+    let n = b.len()
+    let i: u64 = 0
+    while i < n {
+        if b[i] == '#' {
+            let prev_ok = i == 0 || (!ssn.lib.text.is_ascii_alnum(b[i - 1]) && b[i - 1] != '_' && b[i - 1] != '-' && b[i - 1] != '$')
+            if prev_ok {
+                let j = i + 1
+                while j < n && ssn.lib.text.is_hex_digit(b[j]) { j += 1 }
+                let hlen = j - (i + 1)
+                let next_ok = j >= n || (!ssn.lib.text.is_ascii_alnum(b[j]) && b[j] != '_' && b[j] != '-')
+                if next_ok && (hlen == 3 || hlen == 4 || hlen == 6 || hlen == 8) {
+                    return .Some(line[i..j].clone())
+                }
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_raw_color_fn(line: str) -> Option<str> {
+    let low = ssn.lib.text.lower(line)
+    let fns: [str; 7] = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "hwb("]
+    for fn_tok in fns {
+        if low.contains(fn_tok) { return .Some(fn_tok.clone()) }
+    }
+    .None
+}
+
+priv fn has_default_palette(line: str) -> Option<str> {
+    let palettes: [str; 19] = [
+        "bg-slate-", "bg-gray-", "bg-zinc-", "bg-red-", "bg-blue-", "bg-green-",
+        "text-slate-", "text-gray-", "text-zinc-", "text-red-", "text-blue-", "text-green-",
+        "border-slate-", "border-gray-", "border-zinc-", "bg-white", "bg-black", "text-white", "text-black",
+    ]
+    for tok in palettes {
+        if line.contains(tok) { return .Some(tok.clone()) }
+    }
+    .None
+}
+
+/// Checks `src/` for raw color literals outside `src/styles/tokens.blood` and verifies `memory/BLACKBOX.md`.
+pub fn check_tokens_and_blackbox(root: str) -> ssn.lib.shield_config.AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let src_dir = std.path.join(root, "src")
+    if ssn.lib.fs.is_dir(src_dir) {
+        let files: Vec<str> = []
+        let skip: [str; 2] = [".git", ".blood"]
+        ssn.lib.fs.walk_files(src_dir, skip, mut files)
+        for sub in files {
+            let rel = "src/$sub"
+            if rel == "src/styles/tokens.blood" || rel == "src/site_tests.blood" { continue }
+            if !rel.ends_with(".blood") { continue }
+            let .Some(raw) = ssn.lib.fs.read_text_safe(std.path.join(root, rel)) else { continue }
+            let lines = ssn.lib.text.split_lines(raw)
+            for idx in 0..lines.len() {
+                let line = lines[idx]
+                let t = line.trim()
+                if t.starts_with("//") { continue }
+                if has_default_palette(line) is .Some(tok) {
+                    errors.push("$rel:${ssn.lib.text.u64_str(idx + 1)}: forbidden default palette utility '$tok'")
+                }
+                if has_raw_hex_color(line) is .Some(hx) {
+                    errors.push("$rel:${ssn.lib.text.u64_str(idx + 1)}: raw hex color literal '$hx' outside src/styles/tokens.blood")
+                }
+                if has_raw_color_fn(line) is .Some(cf) {
+                    errors.push("$rel:${ssn.lib.text.u64_str(idx + 1)}: raw CSS color function '$cf...)' outside src/styles/tokens.blood")
+                }
+            }
+        }
+    }
+    let bb_path = std.path.join(root, "memory/BLACKBOX.md")
+    if ssn.lib.fs.read_text_safe(bb_path) is .Some(bb) {
+        let lc = ssn.lib.text.count_lines(bb)
+        if lc > 650 {
+            errors.push("memory/BLACKBOX.md exceeds 650-line budget (${ssn.lib.text.u64_str(lc)})")
+        }
+        if !bb.contains("## [BB-") {
+            errors.push("memory/BLACKBOX.md must contain at least one [BB-XXX] entry")
+        }
+    } else {
+        errors.push("Missing memory/BLACKBOX.md")
+    }
+    ssn.lib.shield_config.AuditResult { ok: errors.len() == 0, errors, warnings }
+}
+
+/// CLI entrypoint: `blood run ssn.site.verify_tokens.main`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let rep = check_tokens_and_blackbox(".")
+    for e in rep.errors { std.sys.Stdio.eprintln("ERROR [verify-tokens]: $e") }
+    if !rep.ok { return 1 }
+    std.sys.Stdio.write_out("OK: verify-tokens passed (zero raw colors outside src/styles/tokens.blood).\n")?
+    0
+}

@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+test "eval_routing achieves high top1 accuracy and zero wrong loads across 15 skills" {
+    provide { std.sys.Host } {
+        let rep = ssn.dev.eval_routing.run_routing_eval(".")
+        assert rep.total == 30
+        assert rep.wrong_loads == 0
+        assert rep.top1_rate >= 0.85
+    }
+}
+
+test "arch_seam_audit and security audit_deps_ci pass on Blueprint-Website" {
+    provide { std.sys.Host } {
+        let seam = ssn.dev.arch_seam_audit.audit_seams(".")
+        assert seam.ok
+        assert seam.files_scanned >= 30
+        assert seam.cycles.len() == 0
+
+        let sec = ssn.security.audit_deps_ci.run_audit(".")
+        assert sec.ok
+        assert sec.manifests_checked >= 2
+    }
+}
+
+test "diagram_svg compiles clean SVG and rejects unsafe verdict claims" {
+    let ok = ssn.canvas.compile_svg_diagram("node|a|Client|core\nnode|b|Blood Engine|delta\nedge|a|b|rpc")
+    assert ok is .Ok(_)
+    let bad_claim = "100% safe "
+    bad_claim.push("to merge")
+    assert ssn.canvas.compile_svg_diagram("node|a|${bad_claim}|core") is .Err(_)
+    assert ssn.canvas.is_valid_loopback_host_header("127.0.0.1:4517")
+    assert !ssn.canvas.is_valid_loopback_host_header("evil.example.com")
+}
+
+test "motion spring tokens, UX validator, and PR merge helpers work deterministically" {
+    let tok = ssn.motion.spring_tokens.solve_spring_token("snappy", 380.0, 32.0, 1.0)
+    assert tok.settle_ms >= 100
+    assert tok.css_linear.starts_with("linear(")
+
+    assert ssn.ux.validate_ux.validate_ux_text("# UX\n## 1. Scope").len() > 0
+    assert ssn.ship.pr_merge.encode_ref_path("feat/my branch") == "feat%2Fmy%20branch"
+    assert ssn.ship.pr_merge.classify_checks(["success", "neutral"]).state == "pass"
+    assert ssn.ship.pr_merge.classify_checks(["success", "failure"]).state == "fail"
+    assert ssn.ship.pr_merge.validate_pr_body("Two-Way Door change verified with blood test --all-reaching and blood check.").len() == 0
+}

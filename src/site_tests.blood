@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+fn sample_config(register: str) -> SiteConfig {
+    SiteConfig {
+        brandName: "Muster & Co <Test>",
+        brandMark: "MC",
+        tagline: "Klare Lösungen.",
+        defaultDescription: "Beschreibung.",
+        locale: "de-DE",
+        addressRegister: register.clone(),
+        domain: "https://muster.example/",
+        contactEmail: "kontakt@muster.example",
+        ctaLabel: "Kontakt",
+        ctaHref: "/#kontakt",
+        navigation: [NavItem { label: "Leistungen", href: "/#leistungen" }],
+        legal: LegalInfo {
+            companyName: "Muster GmbH",
+            street: "Teststr. 1",
+            postalCodeAndCity: "10115 Berlin",
+            country: "Deutschland",
+            representative: "Max Mustermann",
+            phone: "[Telefonnummer]",
+            vatId: "DE123456789",
+        },
+    }
+}
+
+test "escapes HTML and script tags safely with zero executable inline JS" {
+    let cfg = sample_config("Sie")
+    let html_out = render_index_page(cfg, [], "/_blood/site-bundle")
+    assert html_out.contains("Muster &amp; Co &lt;Test&gt;")
+    assert html_out.contains("\\u003cTest\\u003e")
+    assert !html_out.contains("<Test>")
+    assert !html_out.contains("<script>")
+    assert html_out.contains("id=\"main-content\"")
+    assert html_out.contains("data-mobile-nav")
+}
+
+test "switches contact copy between Sie and Du registers" {
+    let formal = render_contact_section(sample_config("Sie"), "kontakt")
+    let informal = render_contact_section(sample_config("Du"), "kontakt")
+    assert formal.contains("Schreiben Sie uns direkt")
+    assert informal.contains("Schreib uns direkt")
+}
+
+test "zero-JS 2-click consent embed blocks iframe src until click" {
+    let embed = render_consent_embed(sample_config("Sie"), "map", "https://example.org/embed", "Karte", "OpenMap", "16 / 9", "fullscreen")
+    assert embed.contains("<details")
+    assert embed.contains("src=\"about:blank\"")
+    assert embed.contains("target=\"consent-frame-map\"")
+}
+
+test "Pure-Blood stylesheet tokens meet WCAG 2.1 AA in Light and Dark mode" {
+    let l = light_palette()
+    let d = dark_palette()
+    assert token_contrast_ratio(l.ink, l.bg) >= 4.5
+    assert token_contrast_ratio(l.ink_muted, l.bg) >= 4.5
+    assert token_contrast_ratio(l.accent_ink, l.accent) >= 4.5
+    assert token_contrast_ratio(l.accent, l.bg) >= 4.5
+    assert token_contrast_ratio(d.ink, d.bg) >= 4.5
+    assert token_contrast_ratio(d.ink_muted, d.bg) >= 4.5
+    assert token_contrast_ratio(d.accent_ink, d.accent) >= 4.5
+    assert token_contrast_ratio(d.accent, d.bg) >= 4.5
+    let css = build_site_stylesheet()
+    assert css.contains("@font-face")
+    assert css.contains("[data-theme=\"dark\"]")
+    assert css.contains("details.site-nav-mobile") || css.contains(".site-nav-mobile[open] > summary::before")
+}
+
+test "island state transitions and wasm export work deterministically" {
+    assert toggle_nav(.Closed) is .Open
+    assert toggle_nav(.Open) is .Closed
+    assert close_nav() is .Closed
+    assert grant_consent(.Blocked) is .Granted
+    assert toggle_faq_index(-1, 2) == 2
+    assert toggle_faq_index(2, 2) == -1
+    assert island_toggle_flag(0) == 1
+    assert island_toggle_flag(1) == 0
+}
+
+test "sitemap excludes noindex legal and 404 routes" {
+    let xml = build_sitemap_xml("https://muster.example/", ["/"])
+    assert xml.contains("<loc>https://muster.example/</loc>")
+    assert !xml.contains("impressum")
+    assert !xml.contains("datenschutz")
+    assert !xml.contains("404")
+}
+
+test "build_site writes stylesheet, favicon, robots, sitemap, and HTML routes in MemFs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("public/fonts")?
+        std.sys.write_text("public/_headers", "/*\n  X-Content-Type-Options: nosniff\n")?
+        let count = build_site(".", "dist")?
+        assert count == 4u64
+        assert std.sys.Fs.exists("dist/index.html")?
+        assert std.sys.Fs.exists("dist/impressum/index.html")?
+        assert std.sys.Fs.exists("dist/datenschutz/index.html")?
+        assert std.sys.Fs.exists("dist/404.html")?
+        assert std.sys.Fs.exists("dist/sitemap.xml")?
+        assert std.sys.Fs.exists("dist/robots.txt")?
+        assert std.sys.Fs.exists("dist/favicon.svg")?
+        let idx = std.sys.Fs.read_text("dist/index.html")?
+        assert idx.contains("FAQPage")
+        assert idx.contains("/_blood/site.")
+        assert !idx.contains("<script>")
+    }
+}
+
+test "site.server resolves clean routes and blocks traversal and dotfiles" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("dist/impressum")?
+        std.sys.write_text("dist/impressum/index.html", "<h1>OK</h1>")?
+        assert site.server.resolve_dist_file("dist", "/impressum") is .Some(_)
+        assert site.server.resolve_dist_file("dist", "/../secret") is .None
+        assert site.server.resolve_dist_file("dist", "/_headers") is .None
+        assert site.server.resolve_dist_file("dist", "/.env") is .None
+        assert site.server.mime_type_for("island.wasm") == "application/wasm"
+        assert site.server.mime_type_for("inter.woff2") == "font/woff2"
+    }
+}

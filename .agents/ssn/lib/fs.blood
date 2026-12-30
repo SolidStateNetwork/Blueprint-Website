@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.fs
+
+/// Directories skipped during general repository scans.
+pub const IGNORED_DIRS: [str; 17] = [
+    ".git", "node_modules", "vendor", "dist", "build", "target", "out",
+    "coverage", ".blood", "shots", ".agents", ".claude",
+    ".cursor", ".gemini", ".codex", ".cline", ".ai",
+]
+
+/// Source, stylesheet, script, and config extensions forbidden in a 100% Pure-Blood repository.
+pub const FORBIDDEN_LANG_EXTS: [str; 22] = [
+    ".css", ".scss", ".sass", ".less", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
+    ".mjs", ".js", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".pyi", ".rs", ".go", ".rb", ".conf",
+]
+
+/// Result of running a Git subprocess.
+pub struct GitResult {
+    pub ok: bool
+    pub stdout: str
+    pub stderr: str
+    pub status: u8
+}
+
+/// Parsed `## Dev profile` section from `AGENTS.md`.
+pub struct DevProfile {
+    pub found: bool
+    pub source: str
+    pub quick_test: Vec<str>
+    pub full_test: Vec<str>
+    pub merge_gate: Vec<str>
+    pub high_risk: Vec<str>
+    pub do_not_edit: Vec<str>
+    pub heavy_build: Vec<str>
+    pub file_limit: u64
+}
+
+/// Empty default `DevProfile`.
+pub fn DevProfile.empty() -> DevProfile {
+    DevProfile {
+        found: false,
+        source: "",
+        quick_test: [],
+        full_test: [],
+        merge_gate: [],
+        high_risk: [],
+        do_not_edit: [],
+        heavy_build: [],
+        file_limit: 300,
+    }
+}
+
+/// Returns true if `name` is in `IGNORED_DIRS`.
+pub fn is_ignored_dir(name: str) -> bool {
+    for d in IGNORED_DIRS {
+        if d == name { return true }
+    }
+    false
+}
+
+/// Returns true if `rel_path` has a forbidden non-Blood source extension.
+pub fn is_forbidden_lang_file(rel_path: str) -> bool {
+    let ext = ssn.lib.text.ext_lower(rel_path)
+    for f in FORBIDDEN_LANG_EXTS {
+        if f == ext { return true }
+    }
+    false
+}
+
+/// Returns true if `path` exists as a symbolic link.
+pub fn is_symlink(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.kind is .Symlink
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Returns true if `path` exists on disk (file, dir, or symlink).
+pub fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Returns true if `path` is a regular non-symlink file.
+pub fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.kind is .File
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Returns true if `path` is a non-symlink directory.
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.kind is .Dir
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Safely reads UTF-8 text from a regular file (rejecting NUL bytes, oversized files, and optionally symlinks).
+pub fn read_text_safe(path: str, max_bytes: u64 = 4_194_304, reject_symlink: bool = false) -> Option<str> needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return .None }
+    if st.kind is .Symlink && reject_symlink { return .None }
+    if !(st.kind is .File) { return .None }
+    if st.len > max_bytes { return .None }
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
+    let check_len = std.num.min<u64>(raw.len(), 8_192)
+    for i in 0..check_len {
+        if raw[i] == 0 { return .None }
+    }
+    try { .Some(std.text.from_utf8(raw)?) } catch { std.Malformed { .. } => .None }
+}
+
+/// Writes UTF-8 text to `path`, creating parent directories when needed.
+pub fn write_text_parents(path: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p_opt: Option<str> = try { .Some(std.path.parent(path)?) } catch { std.NotFound => .None }
+    let parent = p_opt ?? ""
+    if !parent.is_empty() && parent != "." {
+        std.sys.Fs.make_dir_all(parent)?
+    }
+    std.sys.write_text(path, content)?
+}
+
+/// Recursively copies `src` directory into `dst`, refusing symbolic links.
+pub fn copy_dir_sync(src: str, dst: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let st = std.sys.Fs.stat(src)?
+    if st.kind is .Symlink {
+        fail std.sys.io(std.sys.IoKind.Invalid, "Refusing to copy symlink: ${src}")
+    }
+    std.sys.Fs.make_dir_all(dst)?
+    let entries = std.sys.Fs.list(src)?
+    for e in entries {
+        let from_p = std.path.join(src, e.name)
+        let to_p = std.path.join(dst, e.name)
+        let est = std.sys.Fs.stat(from_p)?
+        if est.kind is .Symlink {
+            fail std.sys.io(std.sys.IoKind.Invalid, "Refusing to copy symlink: ${from_p}")
+        }
+        if est.kind is .Dir {
+            copy_dir_sync(from_p, to_p)?
+        } else if est.kind is .File {
+            let bytes = std.sys.Fs.read(from_p)?
+            std.sys.Fs.write(to_p, bytes)?
+        }
+    }
+}
+
+/// Recursively collects regular file paths relative to `root` (skipping `skip_dirs`).
+pub fn walk_files(root: str, skip_dirs: [str], mut out: Vec<str>) needs { std.sys.Fs } {
+    walk_files_inner(root, "", skip_dirs, mut out)
+}
+
+priv fn walk_files_inner(base: str, rel_dir: str, skip_dirs: [str], mut out: Vec<str>) needs { std.sys.Fs } {
+    let cur = if rel_dir.is_empty() { base.clone() } else { std.path.join(base, rel_dir) }
+    let entries = try { std.sys.Fs.list(cur)? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind is .Symlink { continue }
+        let next_rel = if rel_dir.is_empty() { e.name.clone() } else { "${rel_dir}/${e.name}" }
+        if e.kind is .Dir {
+            if ssn.lib.text.vec_contains(skip_dirs, e.name) { continue }
+            walk_files_inner(base, next_rel, skip_dirs, mut out)
+        } else if e.kind is .File {
+            out.push(next_rel)
+        }
+    }
+}
+
+/// Builds a scrubbed environment vector for hermetic `git` execution.
+pub fn hermetic_git_env() -> Vec<str> needs { std.sys.Env } {
+    let scrub: [str; 7] = [
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX",
+    ]
+    let out: Vec<str> = []
+    let pairs = std.sys.Env.vars()
+    for (k, v) in pairs {
+        if ssn.lib.text.vec_contains(scrub, k) { continue }
+        out.push("${k}=${v}")
+    }
+    out.push("GIT_TERMINAL_PROMPT=0")
+    out
+}
+
+/// Runs `git -c core.quotePath=false <args>` hermetically without a shell.
+pub fn run_git(cwd: str, args: [str]) -> GitResult needs { std.sys.Process, std.sys.Env } {
+    let full_args: Vec<str> = ["-c", "core.quotePath=false"]
+    for a in args { full_args.push(a.clone()) }
+    let cmd = std.sys.command("git")
+    cmd.args = full_args
+    cmd.cwd = cwd.clone()
+    cmd.env = .Some(hermetic_git_env())
+    run_cmd_capture(cmd)
+}
+
+/// Runs any command and returns captured `GitResult`-shaped status/stdout/stderr without throwing on nonzero exit.
+pub fn run_cmd_capture(cmd: std.sys.Command) -> GitResult needs { std.sys.Process } {
+    try {
+        let out = std.sys.Process.run(cmd)?
+        let code: u8 = match out.status { .Code { code } => code, _ => 0 }
+        GitResult { ok: code == 0, stdout: out.stdout, stderr: out.stderr, status: code }
+    } catch {
+        std.sys.Nonzero { output } => {
+            let code: u8 = match output.status { .Code { code } => code, _ => 1 }
+            GitResult { ok: false, stdout: output.stdout, stderr: output.stderr, status: code }
+        }
+        std.sys.IoError { path, .. } => {
+            GitResult { ok: false, stdout: "", stderr: path, status: 1 }
+        }
+    }
+}
+
+/// Extracts backtick-wrapped spans or comma-separated values from a `Dev profile` line.
+priv fn extract_profile_items(rhs: str, is_glob_field: bool) -> Vec<str> {
+    let items: Vec<str> = []
+    let bs: [u8] = rhs
+    let i: u64 = 0
+    while i < bs.len {
+        if bs[i] == '`' {
+            let j = i + 1
+            while j < bs.len && bs[j] != '`' { j += 1 }
+            if j < bs.len {
+                let tok = rhs[(i + 1)..j].trim()
+                if !tok.is_empty() { items.push(tok.clone()) }
+                i = j + 1
+                continue
+            }
+        }
+        i += 1
+    }
+    if items.len() > 0 { return items }
+    if is_glob_field { return ssn.lib.text.split_csv(rhs) }
+    let t = rhs.trim()
+    if !t.is_empty() { items.push(t.clone()) }
+    items
+}
+
+/// Parses `## Dev profile` (or `ssn-dev`) bullet fields from `AGENTS.md`.
+pub fn load_dev_profile(root: str) -> DevProfile needs { std.sys.Fs } {
+    let agents_path = std.path.join(root, "AGENTS.md")
+    let .Some(text) = read_text_safe(agents_path) else { return DevProfile.empty() }
+    let lines = ssn.lib.text.split_lines(text)
+    let profile = DevProfile.empty()
+    let section_depth: u64 = 0
+    let in_fence = false
+    for idx in 0..lines.len() {
+        let line = lines[idx]
+        let trim = line.trim()
+        if trim.starts_with("```") || trim.starts_with("~~~") { in_fence = !in_fence; continue }
+        if in_fence { continue }
+        let hashes = count_leading_hashes(trim)
+        if hashes > 0 {
+            let rest = trim[hashes..trim.len()].trim()
+            if profile.found && hashes <= section_depth { break }
+            let low = ssn.lib.text.lower(rest)
+            if !profile.found && (low.contains("dev profile") || low.contains("ssn-dev")) {
+                profile.found = true
+                section_depth = hashes
+                profile.source = "AGENTS.md:${ssn.lib.text.u64_str(idx + 1)}"
+            }
+            continue
+        }
+        if !profile.found { continue }
+        if !(trim.starts_with("- ") || trim.starts_with("* ") || trim.starts_with("+ ")) { continue }
+        let body = trim[2..trim.len()].trim()
+        let colon = try { body.find(":")? } catch { std.NotFound => continue }
+        let key = ssn.lib.text.lower(body[0..colon].clone().replace("`", "").replace("*", "").replace("_", "").trim())
+        let rhs = body[(colon + 1)..body.len()].trim()
+        if key == "quick-test" { for v in extract_profile_items(rhs, false) { profile.quick_test.push(v.clone()) } }
+        else if key == "full-test" { for v in extract_profile_items(rhs, false) { profile.full_test.push(v.clone()) } }
+        else if key == "merge-gate" { for v in extract_profile_items(rhs, false) { profile.merge_gate.push(v.clone()) } }
+        else if key == "high-risk" { for v in extract_profile_items(rhs, true) { profile.high_risk.push(v.clone()) } }
+        else if key == "do-not-edit" { for v in extract_profile_items(rhs, true) { profile.do_not_edit.push(v.clone()) } }
+        else if key == "heavy-build" { for v in extract_profile_items(rhs, true) { profile.heavy_build.push(v.clone()) } }
+        else if key == "file-limit" {
+            let vals = extract_profile_items(rhs, false)
+            if vals.len() > 0 {
+                let lim = try { std.num.parse_u64(vals[0])? } catch { std.Malformed { .. } | std.Overflow { .. } => 300 }
+                if lim > 0 { profile.file_limit = lim }
+            }
+        }
+    }
+    profile
+}
+
+priv fn count_leading_hashes(s: str) -> u64 {
+    let bs: [u8] = s
+    let n: u64 = 0
+    while n < bs.len && bs[n] == '#' { n += 1 }
+    if n > 0 && n <= 6 && n < bs.len && bs[n] == ' ' { n } else { 0 }
+}

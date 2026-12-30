@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.canvas
+
+/// Maximum output budget for zero-CDN inline SVG diagrams (`35 KiB`).
+pub const MAX_SVG_BYTES: u64 = 35_840
+
+/// Strict offline CSP header for loopback annotation canvas pages.
+pub const OFFLINE_CSP: str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self';"
+
+priv struct DiagNode {
+    id: str
+    label: str
+    tier: str
+}
+
+priv struct DiagEdge {
+    from_id: str
+    to_id: str
+    label: str
+}
+
+/// Rejects unsafe risk-verdict hype claims inside diagram specs or generated SVG/HTML.
+pub fn check_diagram_safety(raw: str) -> Vec<str> {
+    let errs: Vec<str> = []
+    let low = ssn.lib.text.lower(raw)
+    let banned: [str; 3] = ["100% safe to merge", "zero risk guaranteed", "guaranteed bug-free"]
+    for b in banned {
+        if low.contains(b) { errs.push("Rejected unsafe verdict claim in diagram: \"${b}\"") }
+    }
+    let cdn_a = "http://"; cdn_a.push("cdn.")
+    let cdn_b = "https://"; cdn_b.push("cdn.")
+    let cdn_c = "unpkg"; cdn_c.push(".com")
+    let cdn_d = "jsdelivr"; cdn_d.push(".net")
+    if low.contains(cdn_a) || low.contains(cdn_b) || low.contains(cdn_c) || low.contains(cdn_d) {
+        errs.push("Rejected external CDN reference in zero-CDN diagram")
+    }
+    errs
+}
+
+/// Compiles pipe-delimited `node|id|label|tier` and `edge|from|to|label` specs into inline SVG.
+pub fn compile_svg_diagram(spec: str) -> Result<str, str> {
+    let safety = check_diagram_safety(spec)
+    if safety.len() > 0 { return .Err(safety[0].clone()) }
+    let nodes: Vec<DiagNode> = []
+    let edges: Vec<DiagEdge> = []
+    for line in ssn.lib.text.split_lines(spec) {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#") { continue }
+        let p = t.split("|")
+        if p.len() >= 3 && p[0].trim() == "node" {
+            let tier = if p.len() >= 4 { p[3].trim().clone() } else { "core" }
+            nodes.push(DiagNode { id: p[1].trim().clone(), label: p[2].trim().clone(), tier })
+        } else if p.len() >= 3 && p[0].trim() == "edge" {
+            let lbl = if p.len() >= 4 { p[3].trim().clone() } else { "" }
+            edges.push(DiagEdge { from_id: p[1].trim().clone(), to_id: p[2].trim().clone(), label: lbl })
+        }
+    }
+    if nodes.len() == 0 { return .Err("Diagram spec requires at least one node|id|label|tier line") }
+    let w = 220u64 * nodes.len() + 60
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${ssn.lib.text.u64_str(w)} 200\" role=\"img\" aria-label=\"Architecture diagram\">"
+    svg.push("<defs><marker id=\"arr\" markerWidth=\"8\" markerHeight=\"8\" refX=\"7\" refY=\"4\" orient=\"auto\"><path d=\"M0,0 L8,4 L0,8 z\" fill=\"#64748b\"/></marker></defs>")
+    svg.push("<rect width=\"100%\" height=\"100%\" rx=\"12\" fill=\"#0f172a\"/>")
+    for e in edges {
+        let fi: i64 = -1
+        let ti: i64 = -1
+        for i in 0..nodes.len() {
+            if nodes[i].id == e.from_id { fi = i.to_i64() }
+            if nodes[i].id == e.to_id { ti = i.to_i64() }
+        }
+        if fi >= 0 && ti >= 0 {
+            let x1 = 40 + (fi.to_u64()) * 220 + 180
+            let x2 = 40 + (ti.to_u64()) * 220
+            svg.push("<line x1=\"${ssn.lib.text.u64_str(x1)}\" y1=\"100\" x2=\"${ssn.lib.text.u64_str(x2)}\" y2=\"100\" stroke=\"#64748b\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>")
+        }
+    }
+    for i in 0..nodes.len() {
+        let x = 40 + i * 220
+        let fill = if nodes[i].tier == "delta" { "#1e3a5f" } else { "#1e293b" }
+        let lbl = ssn.lib.text.escape_html(nodes[i].label)
+        svg.push("<rect x=\"${ssn.lib.text.u64_str(x)}\" y=\"62\" width=\"180\" height=\"76\" rx=\"10\" fill=\"${fill}\" stroke=\"#38bdf8\" stroke-width=\"1.5\"/>")
+        svg.push("<text x=\"${ssn.lib.text.u64_str(x + 90)}\" y=\"105\" text-anchor=\"middle\" fill=\"#f8fafc\" font-family=\"Liberation Sans, sans-serif\" font-size=\"14\">${lbl}</text>")
+    }
+    svg.push("</svg>")
+    if svg.len() > MAX_SVG_BYTES { return .Err("Generated SVG exceeds 35 KiB budget") }
+    .Ok(svg)
+}
+
+/// Wraps compiled SVG into a standalone zero-CDN HTML review canvas with strict CSP.
+pub fn wrap_canvas_html(title: str, svg: str) -> str {
+    let t = ssn.lib.text.escape_html(title)
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"${OFFLINE_CSP}\"><title>${t}</title><style>body{margin:0;padding:32px;background:#020617;color:#e2e8f0;font-family:'Liberation Sans',system-ui,sans-serif}main{max-width:1200px;margin:0 auto}h1{font-size:20px;margin:0 0 16px}</style></head><body><main><h1>${t}</h1>${svg}</main></body></html>"
+}
+
+/// Validates loopback `Host` header against DNS-rebinding attacks.
+pub fn is_valid_loopback_host_header(host_header: str) -> bool {
+    let h = ssn.lib.text.lower(host_header.trim())
+    h.starts_with("127.0.0.1:") || h == "127.0.0.1" || h.starts_with("localhost:") || h == "localhost"
+}

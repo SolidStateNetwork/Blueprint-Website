@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.ux.validate_ux
+
+priv fn flag_val(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+/// Validates a 12-section `UX.md` v1 specification (`1..12` or `0..11`).
+pub fn validate_ux_text(content: str) -> Vec<str> {
+    let errs: Vec<str> = []
+    let low = ssn.lib.text.lower(content)
+    let h2_count: u64 = 0
+    for line in ssn.lib.text.split_lines(content) {
+        let t = line.trim()
+        if t.starts_with("## ") { h2_count += 1 }
+    }
+    if h2_count < 12 {
+        errs.push("UX.md requires 12 top-level ## sections (found ${ssn.lib.text.u64_str(h2_count)})")
+    }
+    let required_states: [str; 4] = ["loading", "empty", "error", "populated"]
+    for st in required_states {
+        if !low.contains(st) { errs.push("UX.md missing required 4-state view matrix state: \"${st}\"") }
+    }
+    if !low.contains("320px") && !low.contains("320 px") {
+        errs.push("UX.md must specify responsive reflow down to 320px")
+    }
+    if !low.contains("route") && !low.contains("navigation") {
+        errs.push("UX.md must document route graph / navigation structure")
+    }
+    if low.contains("todo: fill") || low.contains("tbd") {
+        errs.push("UX.md contains unfinished placeholder markers (TODO/TBD)")
+    }
+    errs
+}
+
+/// Reads and validates `path` as a `UX.md` v1 structural UI/UX specification.
+pub fn validate_ux_file(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(body) = ssn.lib.fs.read_text_safe(path) else {
+        return ["Cannot read UX spec file: ${path}"]
+    }
+    validate_ux_text(body)
+}
+
+/// CLI entrypoint: `blood run ssn.ux.validate_ux.main -- [UX.md] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let target = "UX.md"
+    for i in 1..args.len() {
+        if !args[i].starts_with("-") { target = args[i].clone(); break }
+    }
+    if flag_val(args, "--file") is .Some(f) { target = f }
+    let errs = validate_ux_file(target)
+    let ok = errs.len() == 0
+    if has_flag(args, "--json") {
+        let ea = "["
+        for i in 0..errs.len() { if i > 0 { ea.push(",") }; ea.push(ssn.lib.text.json_quote(errs[i])) }
+        ea.push("]")
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"file\":${ssn.lib.text.json_quote(target)},\"errors\":${ea}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    for e in errs { std.sys.Stdio.eprintln("ERROR: ${e}") }
+    std.sys.Stdio.write_out("UX validation (${target}): ${if ok { "PASS" } else { "FAIL" }} (${ssn.lib.text.u64_str(errs.len())} error(s)).\n")?
+    if ok { 0 } else { 1 }
+}

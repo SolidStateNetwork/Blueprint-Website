@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.verify
+
+/// Mandatory governance, manifest, website template, and memory-bank files.
+pub const REQUIRED_FILES: [str; 40] = [
+    "LICENSE", "workspace.blood", "blood-lint.json", ".agents/ssn/package.blood",
+    "AGENTS.md", "CLAUDE.md", "GEMINI.md", "DESIGN.md", "UX.md", "Dockerfile",
+    ".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json",
+    ".github/copilot-instructions.md",
+    ".cursor/rules/ssn-governance.mdc", ".cursor/rules/ssn-craft.mdc",
+    ".agents/hooks.json",
+    ".agents/ssn/init.blood", ".agents/ssn/verify.blood",
+    ".ai/01-architecture.md", ".ai/02-blackbox-rules.md", ".ai/03-roadmap.md",
+    ".ai/04-decisions.md", ".ai/05-patterns.md",
+    "docs/BRIEF.md", "docs/DECISIONS.md", "docs/ENVIRONMENTS.md",
+    "docs/HANDOVER.md", "docs/REPORT_TEMPLATE.md",
+    "memory/PROJECT_STATE.md", "memory/BLACKBOX.md", "memory/MILESTONES.md",
+    "public/_headers",
+    "src/package.blood", "src/main.blood", "src/server.blood",
+    "src/styles/tokens.blood", "src/styles/site_styles.blood",
+    "src/data/site_data.blood", "src/data/faq_data.blood",
+]
+
+/// All 15 bundled first-party SolidStateNetwork MIT skills.
+pub const BUNDLED_SKILLS: [str; 15] = [
+    "ssn-blood", "ssn-e2e", "ssn-dev", "ssn-ship", "ssn-security",
+    "ssn-design", "ssn-ux", "ssn-motion", "ssn-visual-audit",
+    "ssn-canvas", "ssn-docs",
+    "site-kickoff", "site-ui", "site-copy-de", "site-seo-cro",
+]
+
+/// All 11 bundled vendor-neutral subagents.
+pub const BUNDLED_AGENTS: [str; 11] = [
+    "ssn-explorer", "ssn-architect", "ssn-planner", "ssn-tdd-guide",
+    "ssn-build-fixer", "ssn-code-reviewer", "ssn-security-reviewer",
+    "ssn-spec-miner", "ssn-product-skeptic", "ssn-finding-verifier",
+    "ssn-finding-reporter",
+]
+
+priv const MCP_CONFIGS: [str; 3] = [".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json"]
+priv const CODE_EXTS: [str; 8] = [".blood", ".sh", ".ps1", ".bat", ".cmd", ".c", ".h", ".sql"]
+priv const BINARY_EXTS: [str; 14] = [
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2",
+    ".ttf", ".otf", ".pdf", ".zip", ".wasm", ".sqlite",
+]
+
+/// Outcome of `run_governance_checks`.
+pub struct GovernanceReport {
+    pub ok: bool
+    pub errors: u64
+    pub warnings: u64
+    pub messages: Vec<str>
+}
+
+priv fn absorb(res: ssn.lib.shield_config.AuditResult, mut errors: u64, mut warnings: u64, mut messages: Vec<str>) {
+    for e in res.errors { errors += 1; messages.push("ERROR: ${e}") }
+    for w in res.warnings { warnings += 1; messages.push("WARN: ${w}") }
+}
+
+priv fn is_in_list(list: [str], val: str) -> bool {
+    for x in list { if x == val { return true } }
+    false
+}
+
+/// Runs full SSN Shield, sovereignty, language-purity, config, link, and hygiene verification on `root`.
+pub fn run_governance_checks(root: str) -> GovernanceReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let profile = ssn.lib.fs.load_dev_profile(root)
+    let file_limit = if profile.file_limit > 0 { profile.file_limit } else { 300 }
+    let errors: u64 = 0
+    let warnings: u64 = 0
+    let messages: Vec<str> = []
+
+    for rel in REQUIRED_FILES {
+        let full = std.path.join(root, rel)
+        if !ssn.lib.fs.path_exists(full) {
+            errors += 1
+            messages.push("ERROR: Missing mandatory governance file: ${rel}")
+        } else if rel.starts_with(".ai/") {
+            if ssn.lib.fs.read_text_safe(full) is .Some(txt) {
+                let lc = ssn.lib.text.count_lines(txt)
+                if lc > 200 {
+                    warnings += 1
+                    messages.push("WARN: Memory bank file \"${rel}\" has ${ssn.lib.text.u64_str(lc)} lines (>200)")
+                }
+            }
+        }
+    }
+
+    for skill in BUNDLED_SKILLS {
+        if !ssn.lib.fs.path_exists(std.path.join(root, ".agents/skills/${skill}/SKILL.md")) {
+            errors += 1
+            messages.push("ERROR: Missing bundled skill entrypoint: .agents/skills/${skill}/SKILL.md")
+        }
+        if !ssn.lib.fs.path_exists(std.path.join(root, ".agents/skills/${skill}/LICENSE")) {
+            errors += 1
+            messages.push("ERROR: Missing bundled skill LICENSE: .agents/skills/${skill}/LICENSE")
+        }
+    }
+
+    for agent in BUNDLED_AGENTS {
+        let rel = ".agents/agents/${agent}.md"
+        let raw_opt = ssn.lib.fs.read_text_safe(std.path.join(root, rel))
+        if raw_opt is .Some(raw) {
+            let fm = ssn.lib.parsers.parse_frontmatter_strict(raw)
+            if !fm.ok {
+                for err in fm.errors { errors += 1; messages.push("ERROR: ${rel}: ${err}") }
+            } else {
+                let nm = fm.get("name") ?? ""
+                let desc = fm.get("description") ?? ""
+                let tier = fm.get("tier") ?? ""
+                let has_tools = fm.get_list("tools") is .Some(_)
+                let tier_ok = tier == "fast" || tier == "balanced" || tier == "deep"
+                if nm != agent || desc.is_empty() || !tier_ok || !has_tools {
+                    errors += 1
+                    messages.push("ERROR: ${rel}: requires valid name=\"${agent}\", description, tier, and tools array")
+                }
+            }
+        } else {
+            errors += 1
+            messages.push("ERROR: Missing bundled subagent: ${rel}")
+        }
+    }
+
+    absorb(ssn.lib.shield_config.audit_sovereignty(root), mut errors, mut warnings, mut messages)
+    absorb(ssn.lib.shield_config.audit_mcp_configs(root, MCP_CONFIGS), mut errors, mut warnings, mut messages)
+    absorb(ssn.lib.shield_config.audit_github_workflows(root), mut errors, mut warnings, mut messages)
+    absorb(ssn.lib.shield_config.audit_hooks_config(root), mut errors, mut warnings, mut messages)
+    absorb(ssn.lib.roles.validate_role_contracts(root), mut errors, mut warnings, mut messages)
+    absorb(ssn.site.verify_tokens.check_tokens_and_blackbox(root), mut errors, mut warnings, mut messages)
+    let ux_path = std.path.join(root, "UX.md")
+    if ssn.lib.fs.path_exists(ux_path) {
+        for e in ssn.ux.validate_ux.validate_ux_file(ux_path) { errors += 1; messages.push("ERROR: UX.md: ${e}") }
+    }
+
+    if ssn.lib.fs.read_text_safe(std.path.join(root, ".gitignore")) is .Some(gi) {
+        let lines = ssn.lib.text.split_lines(gi)
+        let has_env = false
+        let has_env_glob = false
+        for l in lines {
+            let t = l.trim()
+            if t == ".env" { has_env = true }
+            if t == ".env.*" { has_env_glob = true }
+        }
+        if !has_env || !has_env_glob {
+            errors += 1
+            messages.push("ERROR: .gitignore must exclude both \".env\" and \".env.*\"")
+        }
+    }
+
+    let tracked = ssn.lib.fs.run_git(root, ["ls-files"])
+    if tracked.ok {
+        for f in ssn.lib.text.split_lines(tracked.stdout) {
+            let b = ssn.lib.text.basename(f.trim())
+            if (b == ".env" || b.starts_with(".env.")) && b != ".env.example" {
+                errors += 1
+                messages.push("ERROR: Secret leak risk: Environment file \"${f}\" is tracked by Git")
+            }
+        }
+    }
+
+    let all_files: Vec<str> = []
+    ssn.lib.fs.walk_files(root, ssn.lib.fs.IGNORED_DIRS, mut all_files)
+    let subdirs: [str; 5] = [".agents/ssn", ".agents/agents", ".agents/stacks", ".agents/roles", ".agents/skills"]
+    let inner_skip: [str; 2] = [".git", ".blood"]
+    for sub in subdirs {
+        let sp = std.path.join(root, sub)
+        if !ssn.lib.fs.is_dir(sp) { continue }
+        let sub_files: Vec<str> = []
+        ssn.lib.fs.walk_files(sp, inner_skip, mut sub_files)
+        for sf in sub_files { all_files.push("${sub}/${sf}") }
+    }
+
+    for rel in all_files {
+        if rel == ".env" || rel == ".env.example" || rel == "package.lock" { continue }
+        let ext = ssn.lib.text.ext_lower(rel)
+        if is_in_list(BINARY_EXTS, ext) { continue }
+        let full = std.path.join(root, rel)
+        let .Some(content) = ssn.lib.fs.read_text_safe(full, 4_194_304, true) else { continue }
+        let is_md = ext == ".md" || ext == ".mdx" || ext == ".mdc"
+        let is_blood = ext == ".blood"
+        let is_code = is_in_list(CODE_EXTS, ext)
+        let limit = if is_blood { 300 } else { file_limit }
+        let hyg = ssn.lib.shield_text.scan_text_hygiene(content, is_md, is_code, is_blood, limit)
+        let is_self_test = rel == ".agents/ssn/tests/governance_shield_tests.blood" || rel == ".agents/ssn/tests/memory_hooks_tests.blood" || rel == ".agents/ssn/tests/roles_expansion_tests.blood"
+        for e in hyg.errors {
+            if is_self_test && (e.contains("secret") || e.contains("Unsafe Unicode") || e.contains("CJK") || e.contains("conflict") || e.contains("Personal filesystem") || e.contains("stub") || e.contains("probe") || e.contains("unsafe keyword") || e.contains("block comment")) {
+                continue
+            }
+            errors += 1
+            messages.push("ERROR: ${rel}: ${e}")
+        }
+        for w in hyg.warnings { warnings += 1; messages.push("WARN: ${rel}: ${w}") }
+        if is_md {
+            absorb(ssn.lib.shield_config.audit_markdown_safety(root, full, rel, content), mut errors, mut warnings, mut messages)
+        }
+    }
+
+    GovernanceReport { ok: errors == 0, errors, warnings, messages }
+}
+
+/// CLI entrypoint: `blood run ssn.verify.main`.
+pub fn main() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let rep = run_governance_checks(".")
+    for m in rep.messages {
+        std.sys.Stdio.eprintln(m)
+    }
+    if !rep.ok {
+        std.sys.Stdio.eprintln("Governance check failed with ${ssn.lib.text.u64_str(rep.errors)} error(s) and ${ssn.lib.text.u64_str(rep.warnings)} warning(s).")
+        fail std.sys.io(std.sys.IoKind.Invalid, "governance verification failed")
+    }
+    std.sys.Stdio.write_out("All governance checks passed (${ssn.lib.text.u64_str(rep.warnings)} warning(s)).\n")?
+}

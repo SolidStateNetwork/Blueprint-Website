@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "ssn-memory": {
+      "command": "blood",
+      "args": [
+        "run",
+        "--offline",
+        "ssn.mcp.main"
+      ]
+    }
+  }
+}

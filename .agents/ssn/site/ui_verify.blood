@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.site.ui_verify
+
+/// Discovers static HTML routes inside `dist_dir` (`/` first, `/404` last).
+pub fn discover_routes(dist_dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    let skip: [str; 1] = [".git"]
+    ssn.lib.fs.walk_files(dist_dir, skip, mut files)
+    let seen = Set.new<str>()
+    let routes: Vec<str> = []
+    for rel in files {
+        if !rel.ends_with(".html") { continue }
+        let route = if rel == "index.html" { "/" }
+            else if rel.ends_with("/index.html") { "/${rel[0..(rel.len() - 11)].clone()}" }
+            else { "/${rel[0..(rel.len() - 5)].clone()}" }
+        if seen.insert(route.clone()) { routes.push(route) }
+    }
+    routes.sort_by(|a, b| {
+        if a == "/" && b != "/" { .Less }
+        else if b == "/" && a != "/" { .Greater }
+        else if a == "/404" && b != "/404" { .Greater }
+        else if b == "/404" && a != "/404" { .Less }
+        else if a < b { .Less }
+        else if a > b { .Greater }
+        else { .Equal }
+    })
+    routes
+}
+
+priv fn route_slug(route: str) -> str {
+    if route == "/" { return "home" }
+    let start: u64 = 0
+    while start < route.len() && route.byte(start) == '/' { start += 1 }
+    let trimmed = if start == 0 { route.clone() } else { route[start..route.len()].clone() }
+    trimmed.replace("/", "-")
+}
+
+priv fn is_png_file(path: str) -> bool needs { std.sys.Fs } {
+    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    if bytes.len() < 8 { return false }
+    bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+}
+
+priv fn wcag_js_expr() -> str {
+    let out = std.bytes.Bytes.with_capacity(3072)
+    out.push_str("(() => {")
+    out.push_str("const doc=document.documentElement;const issues=[];")
+    out.push_str("const vp=document.querySelector('meta[name=\"viewport\"]')?.getAttribute('content')||'';")
+    out.push_str("if(!/width\\s*=\\s*device-width/i.test(vp))issues.push('missing-viewport-meta');")
+    out.push_str("if(doc.scrollWidth>window.innerWidth)issues.push('overflow:'+doc.scrollWidth+'>'+window.innerWidth);")
+    out.push_str("if(!doc.getAttribute('lang'))issues.push('missing-html-lang');")
+    out.push_str("if(!document.title.trim())issues.push('missing-title');")
+    out.push_str("if(document.querySelectorAll('h1').length!==1)issues.push('h1-count:'+document.querySelectorAll('h1').length);")
+    out.push_str("if(document.querySelectorAll('main').length!==1)issues.push('main-landmark-count');")
+    out.push_str("const navs=document.querySelectorAll('nav');")
+    out.push_str("if(navs.length>1){for(const n of navs){if(!n.getAttribute('aria-label')&&!n.getAttribute('aria-labelledby'))issues.push('unlabeled-nav');}}")
+    out.push_str("let prev=0;for(const h of document.querySelectorAll('h1,h2,h3,h4,h5,h6')){const lv=Number(h.tagName[1]);if(prev>0&&lv>prev+1)issues.push('heading-skip:'+prev+'->'+lv);prev=lv;}")
+    out.push_str("for(const img of document.querySelectorAll('img')){if(!img.hasAttribute('alt'))issues.push('img-missing-alt');if(!(img.hasAttribute('width')&&img.hasAttribute('height')))issues.push('img-no-dims');}")
+    out.push_str("for(const a of document.querySelectorAll('a[href^=\"#\"]')){const id=a.getAttribute('href').slice(1);if(id&&!document.getElementById(id))issues.push('missing-anchor:#'+id);}")
+    out.push_str("for(const sc of document.querySelectorAll('script')){const tp=(sc.getAttribute('type')||'').toLowerCase();if(tp!=='application/ld+json')issues.push('exec-script-tag');}")
+    out.push_str("const pcol=(v)=>{if(!v||v==='transparent'||v==='none')return{r:0,g:0,b:0,a:0};v=String(v).trim().toLowerCase();")
+    out.push_str("let m=v.match(/^rgba?\\(\\s*(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:\\s*[,/]\\s*([0-9.]+))?\\s*\\)$/);if(m)return{r:+m[1],g:+m[2],b:+m[3],a:m[4]===undefined?1:+m[4]};")
+    out.push_str("m=v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);if(m){const h=m[1];if(h.length===3)return{r:parseInt(h[0]+h[0],16),g:parseInt(h[1]+h[1],16),b:parseInt(h[2]+h[2],16),a:1};return{r:parseInt(h.slice(0,2),16),g:parseInt(h.slice(2,4),16),b:parseInt(h.slice(4,6),16),a:1};}")
+    out.push_str("return{r:0,g:0,b:0,a:0};};")
+    out.push_str("const lum=(c)=>{const f=(x)=>{x/=255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4);};return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b);};")
+    out.push_str("const blend=(fg,bg)=>{const a=fg.a+bg.a*(1-fg.a);return a?{r:(fg.r*fg.a+bg.r*bg.a*(1-fg.a))/a,g:(fg.g*fg.a+bg.g*bg.a*(1-fg.a))/a,b:(fg.b*fg.a+bg.b*bg.a*(1-fg.a))/a,a}:{r:255,g:255,b:255,a:1};};")
+    out.push_str("const resBg=(el)=>{const st=[];for(let p=el;p;p=p.parentElement){const c=pcol(getComputedStyle(p).backgroundColor);if(c.a>0)st.push(c);if(c.a>=0.99)break;}let acc={r:255,g:255,b:255,a:1};for(let i=st.length-1;i>=0;i--)acc=blend(st[i],acc);return acc;};")
+    out.push_str("for(const el of document.body.querySelectorAll('*')){const s=getComputedStyle(el);const r=el.getBoundingClientRect();if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden')continue;")
+    out.push_str("const txt=Array.from(el.childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();const fs=parseFloat(s.fontSize)||0;const fw=parseInt(s.fontWeight,10)||400;")
+    out.push_str("if(txt.length>=2&&fs>0){const bg=resBg(el);const fg=blend(pcol(s.color),bg);const l1=lum(fg),l2=lum(bg);const cr=(Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);const min=(fs>=24||(fs>=18.66&&fw>=700))?3.0:4.5;if(cr<min)issues.push('low-contrast:'+el.tagName.toLowerCase()+':'+cr.toFixed(2));}")
+    out.push_str("if(window.innerWidth<=480&&el.matches('input:not([type=hidden]),textarea,select')&&fs>0&&fs<16)issues.push('mobile-input-zoom');")
+    out.push_str("const proseLink=el.tagName==='A'&&s.display==='inline'&&el.closest('p,li,figcaption');")
+    out.push_str("const srSkip=el.classList.contains('sr-only')&&r.width<=1&&r.height<=1;")
+    out.push_str("if(window.innerWidth<=480&&el.matches('a,button,summary,input:not([type=hidden]),select')&&!proseLink&&!srSkip&&(r.width<44||r.height<44))issues.push('small-tap:'+el.tagName.toLowerCase()+':'+Math.round(r.width)+'x'+Math.round(r.height));}")
+    out.push_str("return JSON.stringify({issues,overflow:Math.max(0,doc.scrollWidth-window.innerWidth)});})()")
+    out.into_str_lossy()
+}
+
+priv fn wait_port_file(path: str) -> Option<u16> needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..100 {
+        if ssn.lib.fs.read_text_safe(path) is .Some(txt) {
+            let p_opt: Option<u64> = try { .Some(std.num.parse_u64(txt.trim())?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+            if p_opt is .Some(p) {
+                if p > 0 && p < 65536 { return .Some(p.to_u16()) }
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    .None
+}
+
+priv fn shutdown_server(port: u16) needs { std.sys.Net } {
+    let addr = std.sys.SocketAddr.localhost(port)
+    let fd_res = try std.sys.Net.connect(addr, .None)
+    let .Ok(fd) = fd_res else { return }
+    let req = "GET /__ssn_shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    let _ = try { std.sys.Net.send(fd, std.bytes.of_str(req))?; true } catch { std.sys.IoError { .. } => false }
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn run_bb_eval(bin: str, url: str, width: u64, height: u64, dark_mode: bool, script: str) -> ssn.lib.fs.GitResult needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    let args: Vec<str> = [
+        "eval", url.clone(),
+        "--viewport", "${ssn.lib.text.u64_str(width)}x${ssn.lib.text.u64_str(height)}",
+    ]
+    if dark_mode { args.push("--dark") }
+    args.push("--script")
+    args.push(script.clone())
+    cmd.args = args
+    ssn.lib.fs.run_cmd_capture(cmd)
+}
+
+priv fn run_bb_shot(bin: str, url: str, width: u64, height: u64, out_path: str) -> ssn.lib.fs.GitResult needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    cmd.args = [
+        "screenshot", url.clone(),
+        "--viewport", "${ssn.lib.text.u64_str(width)}x${ssn.lib.text.u64_str(height)}",
+        "--full-page",
+        "-o", out_path.clone(),
+    ]
+    ssn.lib.fs.run_cmd_capture(cmd)
+}
+
+/// CLI entrypoint: `blood run ssn.site.ui_verify.main -- [routes...]` (100% Chrome-free via `blood-browser`).
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let dist_dir = "dist"
+    if !ssn.lib.fs.is_dir(dist_dir) {
+        std.sys.Stdio.eprintln("ERROR: dist/ not found. Run 'blood run site.main' first.")
+        return 1
+    }
+    let .Some(bb_bin) = ssn.lib.browser.find_blood_browser() else {
+        std.sys.Stdio.eprintln("ERROR: blood-browser v0.1.12 not found.")
+        return 1
+    }
+    let args = std.os.args()
+    let cli_routes: Vec<str> = []
+    for a in args { if !a.starts_with("--") { cli_routes.push(a.clone()) } }
+    let routes = if cli_routes.is_empty() { discover_routes(dist_dir) } else { cli_routes }
+    if routes.is_empty() {
+        std.sys.Stdio.eprintln("ERROR: Zero HTML routes discovered in dist/.")
+        return 1
+    }
+    std.sys.Fs.make_dir_all("test-results/shots")?
+    std.sys.Fs.make_dir_all("target/bin")?
+    let srv_bin = "target/bin/site-server"
+    if !ssn.lib.fs.is_regular_file(srv_bin) {
+        let build_cmd = std.sys.command("blood")
+        build_cmd.args = ["build", "site.server.main", "-o", srv_bin.clone()]
+        let br = ssn.lib.fs.run_cmd_capture(build_cmd)
+        if !br.ok {
+            std.sys.Stdio.eprintln("ERROR: failed to build site.server.main: ${br.stderr}")
+            return 1
+        }
+    }
+    let port_file = "target/ssn-server-port.txt"
+    let _ = try { std.sys.Fs.remove(port_file)?; true } catch { std.sys.IoError { .. } => false }
+    let srv_cmd = std.sys.command(srv_bin.clone())
+    srv_cmd.args = ["--dir", dist_dir, "--host", "127.0.0.1", "--port", "0", "--port-file", port_file.clone(), "--allow-shutdown"]
+    let srv_child = std.sys.spawn_io(srv_cmd, std.sys.SpawnOptions.piped())?
+    let .Some(srv_port) = wait_port_file(port_file) else {
+        srv_child.abort()
+        std.sys.Stdio.eprintln("ERROR: site-server did not report bound port.")
+        return 1
+    }
+    let origin = "http://127.0.0.1:${ssn.lib.text.u64_str(srv_port.to_u64())}"
+    let summary = "# UI, Mobile, Airgap & Light/Dark WCAG 2.1 AA Verification Summary (`blood-browser`)\n\n| Route | Viewport | Screenshot | Light | Dark | Airgap |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+    let failed = false
+    let vp_names: [str; 2] = ["desktop-1440", "mobile-390"]
+    let vp_w: [u64; 2] = [1440, 390]
+    let vp_h: [u64; 2] = [900, 844]
+    for route in routes {
+        let slug = route_slug(route)
+        let url = "$origin$route"
+        for i in 0..2 {
+            let shot_name = "$slug-${vp_names[i]}.png"
+            let shot_path = "test-results/shots/$shot_name"
+            let shot_res = run_bb_shot(bb_bin, url, vp_w[i], vp_h[i], shot_path)
+            let shot_ok = shot_res.ok && is_png_file(shot_path)
+            let light_res = run_bb_eval(bb_bin, url, vp_w[i], vp_h[i], false, wcag_js_expr())
+            let dark_res = run_bb_eval(bb_bin, url, vp_w[i], vp_h[i], true, wcag_js_expr())
+            let light_ok = light_res.ok && light_res.stdout.contains("\\\"issues\\\":[]") || (light_res.ok && light_res.stdout.contains("\"issues\":[]"))
+            let dark_ok = dark_res.ok && dark_res.stdout.contains("\\\"issues\\\":[]") || (dark_res.ok && dark_res.stdout.contains("\"issues\":[]"))
+            if !shot_ok || !light_ok || !dark_ok {
+                failed = true
+                std.sys.Stdio.eprintln("FAIL $route (${vp_names[i]}): shot=$shot_ok light=${light_res.stdout.trim()} ${light_res.stderr.trim()} dark=${dark_res.stdout.trim()} ${dark_res.stderr.trim()}")
+            }
+            summary.push("| `$route` | ${vp_names[i]} | ${if shot_ok { "`shots/$shot_name`" } else { "FAIL" }} | ${if light_ok { "PASS" } else { "FAIL" }} | ${if dark_ok { "PASS" } else { "FAIL" }} | LOOPBACK |\n")
+        }
+    }
+    shutdown_server(srv_port)
+    srv_child.abort()
+    ssn.lib.fs.write_text_parents("test-results/ui-verify-summary.md", summary)?
+    if failed { return 1 }
+    std.sys.Stdio.eprintln("OK: blood-browser ui-verify passed across ${ssn.lib.text.u64_str(routes.len())} route(s) (1440px + 390px, light + dark, loopback airgap).")
+    0
+}

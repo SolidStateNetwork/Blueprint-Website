@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+test "site verify_tokens passes on Pure-Blood Blueprint-Website src/" {
+    provide { std.sys.Host } {
+        let rep = ssn.site.verify_tokens.check_tokens_and_blackbox(".")
+        assert rep.ok
+    }
+}
+
+test "site kickoff renders valid Pure-Blood site_data source" {
+    let src = ssn.site.kickoff.render_site_data_blood(
+        "Muster & Co", "MC", "Klare Lösungen.", "https://muster.example", "Sie", "kontakt@muster.example",
+    )
+    assert src.contains("namespace site")
+    assert src.contains("Muster & Co")
+    assert src.contains("addressRegister: \"Sie\"")
+}
+
+test "site ui_verify discovers dist routes in order" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("dist/impressum")?
+        std.sys.Fs.make_dir_all("dist/datenschutz")?
+        std.sys.write_text("dist/index.html", "<h1>Home</h1>")?
+        std.sys.write_text("dist/impressum/index.html", "<h1>Impressum</h1>")?
+        std.sys.write_text("dist/datenschutz/index.html", "<h1>Datenschutz</h1>")?
+        std.sys.write_text("dist/404.html", "<h1>404</h1>")?
+        let routes = ssn.site.ui_verify.discover_routes("dist")
+        assert routes.len() == 4
+        assert routes[0] == "/"
+        assert routes[3] == "/404"
+    }
+}
+
+test "site check_launch flags starter placeholders" {
+    provide { std.sys.Host } {
+        let hits = ssn.site.check_launch.scan_placeholders(".")
+        assert hits.len() > 0
+    }
+}

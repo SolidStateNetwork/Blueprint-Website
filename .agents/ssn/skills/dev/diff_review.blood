@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.dev.diff_review
+
+/// Summary of blast-radius and Dev-profile checks for a Git diff.
+pub struct DiffReport {
+    pub ok: bool
+    pub files: Vec<str>
+    pub out_of_scope: Vec<str>
+    pub high_risk_touched: Vec<str>
+    pub do_not_edit_touched: Vec<str>
+    pub over_limit: Vec<str>
+}
+
+/// Evaluates touched files against `AGENTS.md` Dev profile and optional `--allow` scope globs.
+pub fn check_diff_files(root: str, touched: [str], allow_globs: [str]) -> DiffReport needs { std.sys.Fs } {
+    let dp = ssn.lib.fs.load_dev_profile(root)
+    let limit = if dp.file_limit > 0 { dp.file_limit } else { 300 }
+    let files: Vec<str> = []
+    let out_of_scope: Vec<str> = []
+    let high_risk: Vec<str> = []
+    let dne: Vec<str> = []
+    let over: Vec<str> = []
+    for raw in touched {
+        let rel = ssn.lib.text.to_posix(raw.trim())
+        if rel.is_empty() { continue }
+        files.push(rel.clone())
+        if allow_globs.len > 0 && !ssn.lib.text.matches_any(rel, allow_globs) {
+            out_of_scope.push(rel.clone())
+        }
+        if ssn.lib.text.matches_any(rel, dp.do_not_edit) { dne.push(rel.clone()) }
+        if ssn.lib.text.matches_any(rel, dp.high_risk) { high_risk.push(rel.clone()) }
+        if rel.ends_with(".blood") {
+            if ssn.lib.fs.read_text_safe(std.path.join(root, rel)) is .Some(body) {
+                if ssn.lib.text.count_lines(body) > limit { over.push(rel.clone()) }
+            }
+        }
+    }
+    let ok = dne.len() == 0 && out_of_scope.len() == 0 && over.len() == 0
+    DiffReport { ok, files, out_of_scope, high_risk_touched: high_risk, do_not_edit_touched: dne, over_limit: over }
+}
+
+/// CLI entrypoint: `blood run ssn.dev.diff_review.main -- [--staged] [--base REF] [--allow CSV] [--strict] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = ssn.dev.repo_map.flag_val_dev(args, "--root") ?? "."
+    let allow = match ssn.dev.repo_map.flag_val_dev(args, "--allow") { .Some(csv) => ssn.lib.text.split_csv(csv), .None => [] }
+    let git_args: Vec<str> = if ssn.dev.repo_map.has_flag_dev(args, "--staged") {
+        ["diff", "--cached", "--name-only"]
+    } else if ssn.dev.repo_map.flag_val_dev(args, "--base") is .Some(base) {
+        ["diff", "--name-only", "${base}...HEAD"]
+    } else {
+        ["diff", "--name-only"]
+    }
+    let gr = ssn.lib.fs.run_git(root, git_args)
+    let touched = if gr.ok { ssn.lib.text.split_lines(gr.stdout) } else { [] }
+    let rep = check_diff_files(root, touched, allow)
+    let strict = ssn.dev.repo_map.has_flag_dev(args, "--strict")
+    let ok = rep.ok && (!strict || rep.high_risk_touched.len() == 0)
+    if ssn.dev.repo_map.has_flag_dev(args, "--json") {
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"files\":${ssn.dev.repo_map.json_str_arr(rep.files)},\"outOfScope\":${ssn.dev.repo_map.json_str_arr(rep.out_of_scope)},\"highRisk\":${ssn.dev.repo_map.json_str_arr(rep.high_risk_touched)},\"doNotEdit\":${ssn.dev.repo_map.json_str_arr(rep.do_not_edit_touched)},\"overLimit\":${ssn.dev.repo_map.json_str_arr(rep.over_limit)}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    for f in rep.do_not_edit_touched { std.sys.Stdio.eprintln("ERROR do-not-edit: ${f}") }
+    for f in rep.out_of_scope { std.sys.Stdio.eprintln("ERROR out-of-scope: ${f}") }
+    for f in rep.over_limit { std.sys.Stdio.eprintln("ERROR over file-limit: ${f}") }
+    for f in rep.high_risk_touched { std.sys.Stdio.eprintln("WARN high-risk: ${f}") }
+    std.sys.Stdio.write_out("Diff review: ${ssn.lib.text.u64_str(rep.files.len())} touched file(s), ok=${if ok { "true" } else { "false" }}.\n")?
+    if ok { 0 } else { 1 }
+}

@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.e2e
+
+/// Parsed result of a declarative E2E step run.
+pub struct StepReport {
+    pub ok: bool
+    pub steps_run: u64
+    pub failed_step: str
+    pub message: str
+    pub trace_lines: Vec<str>
+}
+
+priv fn flag_val(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+priv fn parse_viewport(raw: str) -> (u64, u64) {
+    let low = ssn.lib.text.lower(raw.trim())
+    let p_opt: Option<u64> = try { .Some(low.find("x")?) } catch { std.NotFound { .. } => .None }
+    if p_opt is .Some(idx) {
+        let w = parse_u64_simple(low[0..idx].clone(), 1280)
+        let h = parse_u64_simple(low[(idx + 1)..low.len()].clone(), 800)
+        if w >= 200 && h >= 200 { return (w, h) }
+    }
+    (1280, 800)
+}
+
+priv fn parse_u64_simple(raw: str, fallback: u64) -> u64 {
+    let s = raw.trim()
+    if s.is_empty() { return fallback }
+    let acc: u64 = 0
+    for b in std.bytes.of_str(s) {
+        if !ssn.lib.text.is_ascii_digit(b) { return fallback }
+        acc = acc * 10 + (b - '0').to_u64()
+    }
+    acc
+}
+
+priv fn cur_str(c: std.json.Cursor, key: str) -> str {
+    let opt: Option<std.json.Cursor> = try { c.get_field(key)? } catch { std.json.Bad { .. } => .None }
+    let .Some(f) = opt else { return "" }
+    let s: Option<str> = try { .Some(f.as_str()?) } catch { std.json.Bad { .. } => .None }
+    s ?? ""
+}
+
+priv fn cur_u64(c: std.json.Cursor, key: str, fallback: u64) -> u64 {
+    let opt: Option<std.json.Cursor> = try { c.get_field(key)? } catch { std.json.Bad { .. } => .None }
+    let .Some(f) = opt else { return fallback }
+    try { f.as_u64()? } catch { std.json.Bad { .. } => fallback }
+}
+
+/// Runs a JSON step spec against `url` using a loopback-locked `blood-browser` session.
+pub fn run_spec_on_url(url: str, spec_json: str, width: u64 = 1280, height: u64 = 800, shots_dir: str = "") -> StepReport needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let trace: Vec<str> = []
+    match ssn.lib.parsers.check_json_no_duplicates(spec_json, "spec") {
+        .Err(m) => return StepReport { ok: false, steps_run: 0, failed_step: "parse", message: m, trace_lines: trace }
+        .Ok(_) => ()
+    }
+    let .Some((scheme, host, port)) = ssn.lib.roe.parse_url_origin(url) else {
+        return StepReport { ok: false, steps_run: 0, failed_step: "origin", message: "Invalid URL: ${url}", trace_lines: trace }
+    }
+    let origin = "${scheme}://${host}:${ssn.lib.text.u64_str(port)}"
+    let allow_priv = ssn.lib.roe.is_loopback_host(host)
+    let sess_opt: Option<ssn.lib.browser.Session> = try {
+        let s = if allow_priv {
+            ssn.lib.browser.Session.open_loopback(origin, width, height)?
+        } else {
+            ssn.lib.browser.Session.open_with_origins([origin], width, height, false)?
+        }
+        .Some(s)
+    } catch { std.sys.IoError { .. } => .None }
+    let .Some(sess) = sess_opt else {
+        return StepReport { ok: false, steps_run: 0, failed_step: "open", message: "Failed to start blood-browser session", trace_lines: trace }
+    }
+    let steps_run: u64 = 0
+    let failed = ""
+    let msg = "ok"
+    let cur = std.json.Cursor.new(spec_json)
+    let steps_opt: Option<std.json.Cursor> = try { cur.get_field("steps")? } catch { std.json.Bad { .. } => .None }
+    let .Some(arr) = steps_opt else {
+        sess.close()
+        return StepReport { ok: false, steps_run: 0, failed_step: "spec", message: "Missing \"steps\" array", trace_lines: trace }
+    }
+    loop {
+        let step_opt: Option<std.json.Cursor> = try { arr.next_elem()? } catch { std.json.Bad { .. } => .None }
+        let .Some(step_c) = step_opt else { break }
+        let action = ssn.lib.text.lower(cur_str(step_c, "action"))
+        steps_run += 1
+        let ok = run_one_step(mut sess, action, step_c, shots_dir, mut trace)
+        if !ok {
+            failed = "${ssn.lib.text.u64_str(steps_run)}:${action}"
+            msg = "Step ${failed} failed"
+            break
+        }
+    }
+    sess.close()
+    StepReport { ok: failed.is_empty(), steps_run, failed_step: failed, message: msg, trace_lines: trace }
+}
+
+priv fn run_one_step(mut sess: ssn.lib.browser.Session, action: str, c: std.json.Cursor, shots_dir: str, mut trace: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let sel = cur_str(c, "selector")
+    let role = cur_str(c, "role")
+    let name = cur_str(c, "name")
+    let value = cur_str(c, "value")
+    let text = cur_str(c, "text")
+    let timeout = cur_u64(c, "timeoutMs", 5_000)
+    if action == "goto" {
+        let target = cur_str(c, "url")
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.goto(target)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("goto ${target} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    if action == "fill_role" {
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.fill_role(role, name, value)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("fill_role ${role} ${name} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    if action == "fill" {
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.fill(sel, value)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("fill ${sel} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    if action == "click_role" {
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.click_role(role, name)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("click_role ${role} ${name} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    if action == "click" {
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.click(sel)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("click ${sel} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    if action == "wait_role" {
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.wait_role(role, name, timeout)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("wait_role ${role} ${name} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    if action == "expect_text" {
+        let ok = try {
+            let er = sess.expect_text(sel, text)?
+            er is .Ok(_)
+        } catch { std.sys.IoError { .. } => false }
+        trace.push("expect_text ${sel} \"${text}\" -> ok=${if ok { "true" } else { "false" }}")
+        return ok
+    }
+    if action == "a11y_tree" {
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.a11y_tree()?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("a11y_tree -> len=${ssn.lib.text.u64_str(r.text.len())}")
+        return r.ok
+    }
+    if action == "screenshot" {
+        let out_name = if value.is_empty() { "step.png" } else { value }
+        let out_path = if shots_dir.is_empty() { out_name } else { std.path.join(shots_dir, out_name) }
+        let r_opt: Option<ssn.lib.browser.BrowserReply> = try { .Some(sess.call_tool("screenshot", "{\"path\":${ssn.lib.text.json_quote(out_path)}}")?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(r) = r_opt else { return false }
+        trace.push("screenshot ${out_path} -> ok=${if r.ok { "true" } else { "false" }}")
+        return r.ok
+    }
+    trace.push("unknown action: ${action}")
+    false
+}
+
+/// Checks `blood-browser` discovery and minimum version.
+pub fn run_doctor() -> (bool, str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(bin) = ssn.lib.browser.find_blood_browser() else {
+        return (false, "blood-browser not found (expected >= ${ssn.lib.browser.MIN_BROWSER_VERSION})")
+    }
+    let ver = ssn.lib.browser.blood_browser_version() ?? "unknown"
+    (ver != "unknown", "${bin} (${ver})")
+}
+
+/// CLI entrypoint: `blood run ssn.e2e.main -- [options]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        std.sys.Stdio.write_out("Usage: blood run ssn.e2e.main -- [--doctor] [--url URL | --html FILE] [--spec JSON] [--expect-text TXT] [--viewport WxH] [--shots-dir DIR] [--trace] [--json]\n")?
+        return 0
+    }
+    let as_json = has_flag(args, "--json")
+    if has_flag(args, "--doctor") {
+        let (ok, info) = run_doctor()
+        if as_json {
+            std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"bloodBrowser\":${ssn.lib.text.json_quote(info)},\"minVersion\":${ssn.lib.text.json_quote(ssn.lib.browser.MIN_BROWSER_VERSION)}}\n")?
+        } else {
+            std.sys.Stdio.write_out("${if ok { "OK" } else { "MISSING" }}: ${info}\n")?
+        }
+        return if ok { 0 } else { 1 }
+    }
+    let (w, h) = parse_viewport(flag_val(args, "--viewport") ?? "1280x800")
+    let shots_dir = flag_val(args, "--shots-dir") ?? ""
+    if !shots_dir.is_empty() { std.sys.Fs.make_dir_all(shots_dir)? }
+    if flag_val(args, "--html") is .Some(html_file) {
+        let .Some(html) = ssn.lib.fs.read_text_safe(html_file) else {
+            std.sys.Stdio.eprintln("Cannot read HTML file: ${html_file}")
+            return 1
+        }
+        let expect = flag_val(args, "--expect-text") ?? ""
+        let ev = ssn.lib.browser.eval_html(html, "document.body ? document.body.textContent : ''")
+        let ok = ev.ok && (expect.is_empty() || ev.stdout.contains(expect))
+        if !shots_dir.is_empty() && ok {
+            let shot = std.path.join(shots_dir, "e2e.png")
+            let sr = ssn.lib.browser.screenshot_html_to_png(html, shot, w, h)
+            ok = ok && sr.ok
+        }
+        if as_json {
+            std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"mode\":\"html\",\"file\":${ssn.lib.text.json_quote(html_file)}}\n")?
+        } else {
+            std.sys.Stdio.write_out("${if ok { "PASS" } else { "FAIL" }}: ${html_file}\n")?
+        }
+        return if ok { 0 } else { 1 }
+    }
+    let .Some(url) = flag_val(args, "--url") else {
+        std.sys.Stdio.eprintln("Provide --doctor, --html FILE, or --url URL.")
+        return 1
+    }
+    let spec_json = if flag_val(args, "--spec") is .Some(sp) {
+        ssn.lib.fs.read_text_safe(sp) ?? "{\"steps\":[]}"
+    } else {
+        let expect = flag_val(args, "--expect-text") ?? ""
+        let extra = if expect.is_empty() { "" } else { ",{\"action\":\"expect_text\",\"selector\":\"body\",\"text\":${ssn.lib.text.json_quote(expect)}}" }
+        "{\"steps\":[{\"action\":\"goto\",\"url\":${ssn.lib.text.json_quote(url)}},{\"action\":\"a11y_tree\"}${extra}]}"
+    }
+    let rep = run_spec_on_url(url, spec_json, w, h, shots_dir)
+    if has_flag(args, "--trace") && !as_json {
+        for tl in rep.trace_lines { std.sys.Stdio.write_out("  - ${tl}\n")? }
+    }
+    if as_json {
+        std.sys.Stdio.write_out("{\"ok\":${if rep.ok { "true" } else { "false" }},\"stepsRun\":${ssn.lib.text.u64_str(rep.steps_run)},\"failedStep\":${ssn.lib.text.json_quote(rep.failed_step)},\"message\":${ssn.lib.text.json_quote(rep.message)}}\n")?
+    } else {
+        std.sys.Stdio.write_out("${if rep.ok { "PASS" } else { "FAIL" }}: ${ssn.lib.text.u64_str(rep.steps_run)} step(s) (${rep.message})\n")?
+    }
+    if rep.ok { 0 } else { 1 }
+}

@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.compiler
+
+/// The 5 supported AI coding harnesses (OpenCode removed).
+pub const SUPPORTED_HARNESSES: [str; 5] = ["claude", "codex", "antigravity", "cursor", "copilot"]
+
+/// Compilation summary returned by `compile_harnesses`.
+pub struct CompileResult {
+    pub compiled_agents: Vec<str>
+    pub compiled_stacks: Vec<str>
+    pub harnesses: Vec<str>
+    pub roles: Vec<str>
+    pub user_invoked_skills: Vec<str>
+    pub managed_files: Vec<str>
+    pub skipped_user_files: Vec<str>
+}
+
+priv struct PlannedFile {
+    priv rel: str
+    priv content: str
+}
+
+priv struct EntryDoc {
+    priv stem: str
+    priv fm: ssn.lib.parsers.Frontmatter
+    priv body: str
+}
+
+/// Projects `invocation: user` to `disable-model-invocation: true` for Claude Code skill mirrors.
+pub fn project_claude_skill_md(raw_md: str) -> str {
+    let fm = ssn.lib.parsers.parse_frontmatter_strict(raw_md)
+    if !fm.ok { return raw_md.clone() }
+    let inv = ssn.lib.text.lower((fm.get("invocation") ?? "model").trim())
+    if inv != "user" { return raw_md.clone() }
+    let lines = ssn.lib.text.split_lines(raw_md)
+    if lines.len() < 3 || lines[0] != "---" { return raw_md.clone() }
+    let close_i: Option<u64> = .None
+    for i in 1..lines.len() {
+        if lines[i] == "---" { close_i = .Some(i); break }
+    }
+    let .Some(end_i) = close_i else { return raw_md.clone() }
+    let out = "---\n"
+    for i in 1..end_i {
+        let t = lines[i].trim()
+        if t.starts_with("invocation:") || t.starts_with("disable-model-invocation:") { continue }
+        out.push(lines[i])
+        out.push("\n")
+    }
+    out.push("disable-model-invocation: true\n---\n")
+    for i in (end_i + 1)..lines.len() {
+        out.push(lines[i])
+        if i + 1 < lines.len() { out.push("\n") }
+    }
+    out
+}
+
+/// Collects skill directory names marked `invocation: user`.
+pub fn collect_user_invoked_skills(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let dir = std.path.join(root, ".agents/skills")
+    let out: Vec<str> = []
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
+    for e in entries {
+        if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+        let md_path = std.path.join(dir, "${e.name}/SKILL.md")
+        let .Some(raw) = ssn.lib.fs.read_text_safe(md_path) else { continue }
+        let fm = ssn.lib.parsers.parse_frontmatter_strict(raw)
+        if fm.ok && ssn.lib.text.lower((fm.get("invocation") ?? "model").trim()) == "user" {
+            out.push(fm.get("name") ?? e.name.clone())
+        }
+    }
+    out.sort()
+    out
+}
+
+/// Validates requested harnesses fail-closed (rejecting `opencode` and unknown names).
+pub fn normalize_harnesses(raw: str) -> Result<Vec<str>, str> {
+    let tokens = ssn.lib.text.split_csv(ssn.lib.text.lower(raw))
+    if tokens.len() == 0 || ssn.lib.text.vec_contains(tokens, "all") || ssn.lib.text.vec_contains(tokens, "*") {
+        return .Ok(["claude", "codex", "antigravity", "cursor", "copilot"])
+    }
+    for t in tokens {
+        if !ssn.lib.text.vec_contains(SUPPORTED_HARNESSES, t) {
+            return .Err("Unsupported harness \"${t}\". Expected: claude, codex, antigravity, cursor, copilot")
+        }
+    }
+    let ordered: Vec<str> = []
+    for h in SUPPORTED_HARNESSES {
+        if ssn.lib.text.vec_contains(tokens, h) { ordered.push(h.clone()) }
+    }
+    .Ok(ordered)
+}
+
+/// Validates requested stack selection fail-closed (100% Blood-only).
+pub fn normalize_stacks(root: str, raw: str) -> Result<Vec<str>, str> needs { std.sys.Fs } {
+    let low = ssn.lib.text.lower(raw.trim())
+    if low.is_empty() || low == "auto" {
+        return .Ok(ssn.lib.detect.detect_project_stack(root).stacks)
+    }
+    if low == "none" { return .Ok([]) }
+    let tokens = ssn.lib.text.split_csv(low)
+    if ssn.lib.text.vec_contains(tokens, "none") { return .Ok([]) }
+    if ssn.lib.text.vec_contains(tokens, "auto") {
+        return .Ok(ssn.lib.detect.detect_project_stack(root).stacks)
+    }
+    if ssn.lib.text.vec_contains(tokens, "all") || ssn.lib.text.vec_contains(tokens, "blood") || ssn.lib.text.vec_contains(tokens, "*") {
+        return .Ok(["blood"])
+    }
+    .Err("Unsupported stack \"${raw}\". Blueprint is 100% Blood-only (expected: auto, blood, none)")
+}
+
+priv fn load_entries(root: str, subdir: str, prefix: str) -> Vec<EntryDoc> needs { std.sys.Fs } {
+    let dir = std.path.join(root, ".agents/${subdir}")
+    let out: Vec<EntryDoc> = []
+    let ents = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
+    let names: Vec<str> = []
+    for e in ents {
+        if e.kind is .File && e.name.ends_with(".md") && (prefix.is_empty() || e.name.starts_with(prefix)) {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort()
+    for name in names {
+        let .Some(raw) = ssn.lib.fs.read_text_safe(std.path.join(dir, name)) else { continue }
+        let fm = ssn.lib.parsers.parse_frontmatter_strict(raw)
+        if !fm.ok { continue }
+        let stem = name[0..(name.len() - 3)].clone()
+        out.push(EntryDoc { stem, fm, body: fm.body.trim() })
+    }
+    out
+}
+
+priv fn map_claude_tools(tools: [str]) -> str {
+    let mapped: Vec<str> = []
+    for t in tools {
+        if t == "read" && !ssn.lib.text.vec_contains(mapped, "Read") { mapped.push("Read") }
+        else if t == "search" {
+            if !ssn.lib.text.vec_contains(mapped, "Grep") { mapped.push("Grep") }
+            if !ssn.lib.text.vec_contains(mapped, "Glob") { mapped.push("Glob") }
+        } else if t == "edit" {
+            if !ssn.lib.text.vec_contains(mapped, "Edit") { mapped.push("Edit") }
+            if !ssn.lib.text.vec_contains(mapped, "Write") { mapped.push("Write") }
+        } else if (t == "shell" || t == "shell_readonly") && !ssn.lib.text.vec_contains(mapped, "Bash") {
+            mapped.push("Bash")
+        }
+    }
+    std.text.join(mapped, ", ")
+}
+
+priv fn yaml_str_list(items: [str]) -> str {
+    let out = ""
+    for g in items {
+        out.push("  - ${ssn.lib.text.json_quote(g)}\n")
+    }
+    out
+}
+
+priv fn render_claude_settings() -> str {
+    let out = "{\n  \"hooks\": {\n"
+    out.push("    \"SessionStart\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": \"blood run --offline ssn.hooks.lifecycle.main -- --event=SessionStart --harness=claude\" }] }],\n")
+    out.push("    \"PreToolUse\": [{ \"matcher\": \"Bash|Write|Edit|MultiEdit\", \"hooks\": [{ \"type\": \"command\", \"command\": \"blood run --offline ssn.hooks.pre_tool.main -- --harness=claude\" }] }],\n")
+    out.push("    \"Stop\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": \"blood run --offline ssn.hooks.lifecycle.main -- --event=Stop --harness=claude\" }] }]\n")
+    out.push("  }\n}\n")
+    out
+}
+
+/// Compiles 11 subagents, `blood.md` stack rules, and invocation policies across the 5 supported harnesses.
+pub fn compile_harnesses(root: str, harnesses_csv: str, stacks_opt: str, roles_csv: str, force: bool = false) -> Result<CompileResult, str> needs { std.sys.Fs } {
+    let active_h = normalize_harnesses(harnesses_csv)?
+    let selected_s = normalize_stacks(root, stacks_opt)?
+    let active_r = ssn.lib.roles.normalize_roles(roles_csv)?
+    let user_skills = collect_user_invoked_skills(root)
+    let prev_opt = ssn.lib.state.read_install_state(root)
+    let prev_files: Vec<ssn.lib.state.ManagedFile> = match prev_opt { .Some(st) => st.files, .None => [] }
+    let agents = load_entries(root, "agents", "ssn-")
+    let stacks_all = load_entries(root, "stacks", "")
+    let stacks: Vec<EntryDoc> = []
+    for sp in stacks_all {
+        if ssn.lib.text.vec_contains(selected_s, sp.stem) { stacks.push(sp.clone()) }
+    }
+    let planned: Vec<PlannedFile> = []
+    if ssn.lib.text.vec_contains(active_h, "claude") {
+        for a in agents {
+            let name = a.fm.get("name") ?? a.stem.clone()
+            let desc = a.fm.get("description") ?? ""
+            let tools = a.fm.get_list("tools") ?? []
+            let tline = if tools.len() > 0 { "\ntools: ${map_claude_tools(tools)}" } else { "" }
+            planned.push(PlannedFile { rel: ".claude/agents/${name}.md", content: "---\nname: ${name}\ndescription: ${ssn.lib.text.json_quote(desc)}${tline}\n---\n\n${a.body}\n" })
+        }
+        for p in stacks {
+            let paths = p.fm.get_list("paths") ?? []
+            planned.push(PlannedFile { rel: ".claude/rules/stack-${p.stem}.md", content: "---\npaths:\n${yaml_str_list(paths)}---\n\n${p.body}\n" })
+        }
+        planned.push(PlannedFile { rel: ".claude/settings.json", content: render_claude_settings() })
+    }
+    if ssn.lib.text.vec_contains(active_h, "codex") {
+        let cfg = "[features]\nmulti_agent = true\n\n[agents]\nmax_threads = 6\nmax_depth = 1\n"
+        for a in agents {
+            let name = a.fm.get("name") ?? a.stem.clone()
+            let desc = a.fm.get("description") ?? ""
+            let tools = a.fm.get_list("tools") ?? []
+            let mode = if ssn.lib.text.vec_contains(tools, "edit") || ssn.lib.text.vec_contains(tools, "shell") { "workspace-write" } else { "read-only" }
+            let esc = a.body.replace("\\", "\\\\").replace("\"\"\"", "\\\"\\\"\\\"")
+            planned.push(PlannedFile { rel: ".codex/agents/${name}.toml", content: "sandbox_mode = ${ssn.lib.text.json_quote(mode)}\n\ndeveloper_instructions = \"\"\"\n${esc}\n\"\"\"\n" })
+            let sec = name.replace("-", "_")
+            cfg.push("\n[agents.${sec}]\ndescription = ${ssn.lib.text.json_quote(desc)}\nconfig_file = \"agents/${name}.toml\"\n")
+        }
+        if agents.len() > 0 { planned.push(PlannedFile { rel: ".codex/config.toml", content: cfg }) }
+        let pol = "{\n  \"schemaVersion\": \"ssn.codex-skills-policy.v1\",\n  \"userInvokedSkills\": ["
+        let pmap = ""
+        for i in 0..user_skills.len() {
+            if i > 0 { pol.push(", "); pmap.push(",\n") }
+            pol.push(ssn.lib.text.json_quote(user_skills[i]))
+            pmap.push("    ${ssn.lib.text.json_quote(user_skills[i])}: { \"allow_implicit_invocation\": false }")
+        }
+        pol.push("],\n  \"policies\": {\n${pmap}\n  }\n}\n")
+        planned.push(PlannedFile { rel: ".codex/skills-policy.json", content: pol })
+    }
+    if ssn.lib.text.vec_contains(active_h, "antigravity") {
+        for p in stacks {
+            let desc = p.fm.get("description") ?? ""
+            let paths = p.fm.get_list("paths") ?? []
+            planned.push(PlannedFile { rel: ".agents/rules/stack-${p.stem}.md", content: "---\ndescription: ${ssn.lib.text.json_quote(desc)}\ntrigger: glob\nglobs:\n${yaml_str_list(paths)}---\n\n${p.body}\n" })
+        }
+    }
+    if ssn.lib.text.vec_contains(active_h, "cursor") {
+        for a in agents {
+            let name = a.fm.get("name") ?? a.stem.clone()
+            let desc = a.fm.get("description") ?? ""
+            let tools = a.fm.get_list("tools") ?? []
+            let ro = if ssn.lib.text.vec_contains(tools, "edit") || ssn.lib.text.vec_contains(tools, "shell") { "false" } else { "true" }
+            planned.push(PlannedFile { rel: ".cursor/agents/${name}.md", content: "---\nname: ${name}\ndescription: ${ssn.lib.text.json_quote(desc)}\nreadonly: ${ro}\n---\n\n${a.body}\n" })
+        }
+        for p in stacks {
+            let desc = p.fm.get("description") ?? ""
+            let paths = p.fm.get_list("paths") ?? []
+            let pj = "["
+            for i in 0..paths.len() { if i > 0 { pj.push(", ") }; pj.push(ssn.lib.text.json_quote(paths[i])) }
+            pj.push("]")
+            planned.push(PlannedFile { rel: ".cursor/rules/stack-${p.stem}.mdc", content: "---\ndescription: ${ssn.lib.text.json_quote(desc)}\nglobs: ${pj}\nalwaysApply: false\n---\n\n${p.body}\n" })
+        }
+    }
+    if ssn.lib.text.vec_contains(active_h, "copilot") {
+        for a in agents {
+            let name = a.fm.get("name") ?? a.stem.clone()
+            let desc = a.fm.get("description") ?? ""
+            planned.push(PlannedFile { rel: ".github/agents/${name}.md", content: "---\nname: ${name}\ndescription: ${ssn.lib.text.json_quote(desc)}\n---\n\n${a.body}\n" })
+        }
+        for p in stacks {
+            let paths = p.fm.get_list("paths") ?? []
+            let apply_to = std.text.join(paths, ",")
+            planned.push(PlannedFile { rel: ".github/instructions/stack-${p.stem}.instructions.md", content: "---\napplyTo: ${ssn.lib.text.json_quote(apply_to)}\n---\n\n${p.body}\n" })
+        }
+    }
+    let next_files: Vec<ssn.lib.state.ManagedFile> = []
+    let managed: Vec<str> = []
+    let skipped: Vec<str> = []
+    for item in planned {
+        let wr = try { ssn.lib.state.write_managed_file(root, item.rel, item.content, prev_files, force, "managed")? }
+            catch { std.sys.IoError { path, .. } => return .Err("Write failed for ${path}") }
+        if wr.skipped { skipped.push(wr.path.clone()) }
+        else {
+            next_files.push(ssn.lib.state.ManagedFile { path: wr.path.clone(), sha256: wr.sha256, ownership: wr.ownership })
+            managed.push(wr.path)
+        }
+    }
+    let st = ssn.lib.state.InstallState {
+        schema_version: ssn.lib.state.INSTALL_STATE_SCHEMA, updated_at: "2026-12-30T00:00:00Z",
+        harnesses: active_h.clone(), stacks: selected_s.clone(), roles: active_r.clone(), files: next_files,
+    }
+    try { ssn.lib.state.write_install_state(root, st)? } catch { std.sys.IoError { .. } => return .Err("Failed to write install-state.json") }
+    let agent_names: Vec<str> = []
+    for a in agents { agent_names.push(a.fm.get("name") ?? a.stem.clone()) }
+    managed.sort()
+    skipped.sort()
+    .Ok(CompileResult {
+        compiled_agents: agent_names, compiled_stacks: selected_s, harnesses: active_h,
+        roles: active_r, user_invoked_skills: user_skills, managed_files: managed, skipped_user_files: skipped,
+    })
+}

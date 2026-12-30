@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn render_not_found_page(cfg: SiteConfig, css_href: str) -> str {
+    let body = std.bytes.Bytes.with_capacity(512)
+    body.push_str("<section class=\"site-container-narrow site-not-found\">\n")
+    body.push_str("  <p class=\"site-eyebrow\">404</p>\n")
+    body.push_str("  <h1>Seite nicht gefunden</h1>\n")
+    body.push_str("  <p class=\"site-card-text\">Die angeforderte Adresse existiert nicht oder wurde verschoben.</p>\n")
+    body.push_str("  <div class=\"site-actions site-actions-center\">\n")
+    body.push_str("    <a href=\"/\" class=\"site-btn-primary\">Zur Startseite</a>\n")
+    body.push_str("  </div>\n</section>\n")
+    let meta = PageMeta {
+        title: "Seite nicht gefunden",
+        description: "Die angeforderte Adresse existiert nicht oder wurde verschoben.",
+        pathname: "/404",
+        css_href: css_href.clone(),
+        locale: cfg.locale.clone(),
+        noindex: true,
+    }
+    render_layout(cfg, meta, body.into_str_lossy())
+}

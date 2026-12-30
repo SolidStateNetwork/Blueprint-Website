@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.roe
+
+priv fn parse_u8_part(s: str) -> Option<u8> {
+    if s.is_empty() || s.len() > 3 { return .None }
+    let bs: [u8] = s
+    let val: u64 = 0
+    for b in bs {
+        if !ssn.lib.text.is_ascii_digit(b) { return .None }
+        val = val * 10 + (b - '0').to_u64()
+    }
+    if val > 255 { .None } else { .Some(val.to_u8()) }
+}
+
+priv fn parse_ipv4(raw: str) -> Option<u32> {
+    let parts = raw.trim().split(".")
+    if parts.len() != 4 { return .None }
+    let out: u32 = 0
+    for p in parts {
+        let .Some(oct) = parse_u8_part(p) else { return .None }
+        out = (out << 8) | oct.to_u32()
+    }
+    .Some(out)
+}
+
+priv fn ipv4_in_cidr(ip: u32, net_str: str, bits: u32) -> bool {
+    let .Some(base) = parse_ipv4(net_str) else { return false }
+    if bits == 0 { return true }
+    if bits >= 32 { return ip == base }
+    let mask: u32 = 0xffff_ffffu32 << (32 - bits)
+    (ip & mask) == (base & mask)
+}
+
+/// Returns true if `host` is strictly a loopback address (`127.x.x.x`, `::1`, or `localhost`).
+pub fn is_loopback_host(host: str) -> bool {
+    let low = ssn.lib.text.lower(host.trim().replace("[", "").replace("]", ""))
+    if low == "localhost" || low == "::1" { return true }
+    match parse_ipv4(low) {
+        .Some(ip) => ipv4_in_cidr(ip, "127.0.0.0", 8)
+        .None => false
+    }
+}
+
+/// Extracts `(scheme, host, port)` from an absolute HTTP(S)/WS(S) URL.
+pub fn parse_url_origin(raw_url: str) -> Option<(str, str, u64)> {
+    let sep = try { raw_url.find("://")? } catch { std.NotFound => return .None }
+    let scheme = ssn.lib.text.lower(raw_url[0..sep].clone())
+    if scheme != "http" && scheme != "https" && scheme != "ws" && scheme != "wss" { return .None }
+    let rest = raw_url[(sep + 3)..raw_url.len()]
+    let end = rest.len()
+    let rb: [u8] = rest
+    for i in 0..rb.len {
+        if rb[i] == '/' || rb[i] == '?' || rb[i] == '#' { end = i; break }
+    }
+    let auth = rest[0..end]
+    let at_pos = try { auth.find("@")? } catch { std.NotFound => 0 }
+    let host_port = if auth.contains("@") { auth[(at_pos + 1)..auth.len()] } else { auth }
+    if host_port.is_empty() { return .None }
+    let default_port: u64 = if scheme == "https" || scheme == "wss" { 443 } else { 80 }
+    if host_port.starts_with("[") {
+        let close = try { host_port.find("]")? } catch { std.NotFound => return .None }
+        let host = host_port[1..close].clone()
+        let tail = host_port[(close + 1)..host_port.len()]
+        if tail.starts_with(":") {
+            let p = try { std.num.parse_u64(tail[1..tail.len()])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+            return .Some((scheme, host, p))
+        }
+        return .Some((scheme, host, default_port))
+    }
+    let colon = try { host_port.find(":")? } catch { std.NotFound => {
+        return .Some((scheme, ssn.lib.text.lower(host_port.clone()), default_port))
+    } }
+    let host = ssn.lib.text.lower(host_port[0..colon].clone())
+    let p = try { std.num.parse_u64(host_port[(colon + 1)..host_port.len()])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    .Some((scheme, host, p))
+}

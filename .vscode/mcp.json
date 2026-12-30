@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "ssn-memory": {
+      "type": "stdio",
+      "command": "blood",
+      "args": [
+        "run",
+        "--offline",
+        "ssn.mcp.main"
+      ]
+    }
+  }
+}

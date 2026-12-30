@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Clean Stand-0 starter site configuration (overwritten by the client kickoff CLI).
+pub fn default_site_config() -> SiteConfig {
+    SiteConfig {
+        brandName: "[Firmenname]",
+        brandMark: "FM",
+        tagline: "Klare Lösungen für Ihre Kundinnen und Kunden.",
+        defaultDescription: "Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.",
+        locale: "de-DE",
+        addressRegister: "Sie",
+        domain: "https://example.com",
+        ogImage: "",
+        contactEmail: "kontakt@example.com",
+        formEndpoint: "",
+        ctaLabel: "Kontakt aufnehmen",
+        ctaHref: "/#kontakt",
+        navigation: [
+            NavItem { label: "Leistungen", href: "/#leistungen" },
+            NavItem { label: "Über uns", href: "/#ueber-uns" },
+            NavItem { label: "Kontakt", href: "/#kontakt" },
+        ],
+        legal: LegalInfo {
+            companyName: "[Firmenname]",
+            street: "[Straße und Hausnummer]",
+            postalCodeAndCity: "[PLZ Ort]",
+            country: "Deutschland",
+            representative: "[Vertretungsberechtigte Person]",
+            phone: "[Telefonnummer]",
+            vatId: "[USt-IdNr. optional]",
+        },
+    }
+}

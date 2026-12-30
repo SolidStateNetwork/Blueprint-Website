@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.site.check_launch
+
+priv fn has_placeholder(text: str) -> Option<str> {
+    let patterns: [str; 13] = [
+        "example.com",
+        "[Firmenname",
+        "[Straße",
+        "[PLZ",
+        "[Vertretungsberechtigte",
+        "[Telefonnummer",
+        "[USt-IdNr",
+        "[Antwort",
+        "[Platzhalter",
+        "Ersetzen Sie diesen Einleitungstext",
+        "Bitte alle Platzhalter vor dem Go-Live",
+        "Vor dem Go-Live juristisch prüfen",
+        "Platzhalterbereich für Unternehmensprofil",
+    ]
+    for p in patterns {
+        if text.contains(p) { return .Some(p.clone()) }
+    }
+    .None
+}
+
+/// Scans `src/` `.blood` modules for unreplaced client launch placeholders.
+pub fn scan_placeholders(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let findings: Vec<str> = []
+    let src_dir = std.path.join(root, "src")
+    if !ssn.lib.fs.is_dir(src_dir) { return findings }
+    let files: Vec<str> = []
+    let skip: [str; 2] = [".git", ".blood"]
+    ssn.lib.fs.walk_files(src_dir, skip, mut files)
+    for sub in files {
+        let rel = "src/$sub"
+        if !rel.ends_with(".blood") || rel == "src/site_tests.blood" { continue }
+        let .Some(txt) = ssn.lib.fs.read_text_safe(std.path.join(root, rel)) else { continue }
+        let lines = ssn.lib.text.split_lines(txt)
+        for idx in 0..lines.len() {
+            if has_placeholder(lines[idx]) is .Some(pat) {
+                findings.push("$rel:${ssn.lib.text.u64_str(idx + 1)} - unreplaced placeholder '$pat'")
+            }
+        }
+    }
+    findings
+}
+
+/// CLI entrypoint: `blood run ssn.site.check_launch.main`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let findings = scan_placeholders(".")
+    if !findings.is_empty() {
+        std.sys.Stdio.eprintln("LAUNCH READINESS FAILED:")
+        for f in findings { std.sys.Stdio.eprintln("  - $f") }
+        return 1
+    }
+    std.sys.Stdio.eprintln("OK: Zero template placeholders or example.com references found. Ready for launch.")
+    0
+}

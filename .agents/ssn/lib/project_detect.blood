@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.detect
+
+/// The sole supported target-project language stack in 100% Pure-Blood Blueprint.
+pub const SUPPORTED_STACKS: [str; 1] = ["blood"]
+
+/// Result of inspecting a workspace directory for Blood stack and UI/E2E surfaces.
+pub struct StackDetection {
+    pub stacks: Vec<str>
+    pub ui_targets: Vec<str>
+    pub has_ui: bool
+    pub has_e2e: bool
+}
+
+priv fn has_blood_ext_shallow(root: str) -> bool needs { std.sys.Fs } {
+    let dirs: [str; 4] = [root.clone(), std.path.join(root, "src"), std.path.join(root, "app"), std.path.join(root, "pkg")]
+    for d in dirs {
+        let entries = try { std.sys.Fs.list(d)? } catch { std.sys.IoError { .. } => continue }
+        for e in entries {
+            if e.kind is .File && ssn.lib.text.ext_lower(e.name) == ".blood" {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn has_e2e_file(root: str) -> bool needs { std.sys.Fs } {
+    let skip: [str; 4] = [".git", ".blood", "target", "shots"]
+    let files: Vec<str> = []
+    ssn.lib.fs.walk_files(root, skip, mut files)
+    for f in files {
+        if f.ends_with("_e2e_tests.blood") || f.ends_with("e2e_tests.blood") {
+            return true
+        }
+    }
+    false
+}
+
+/// Detects Blood workspace/package manifests, UI packages (`ui`, `ui.web`, `tui`, `motion`), and E2E tests.
+pub fn detect_project_stack(root: str) -> StackDetection needs { std.sys.Fs } {
+    let stacks: Vec<str> = []
+    let ui_targets: Vec<str> = []
+    let is_blood = ssn.lib.fs.is_regular_file(std.path.join(root, "workspace.blood"))
+        || ssn.lib.fs.is_regular_file(std.path.join(root, "package.blood"))
+        || ssn.lib.fs.is_regular_file(std.path.join(root, "blood-lint.json"))
+        || has_blood_ext_shallow(root)
+    if is_blood { stacks.push("blood") }
+
+    let manifest_paths: [str; 3] = ["package.blood", "app/package.blood", ".agents/ssn/package.blood"]
+    for rel in manifest_paths {
+        let is_engine = rel == ".agents/ssn/package.blood"
+        if is_engine { continue }
+        if ssn.lib.fs.read_text_safe(std.path.join(root, rel)) is .Some(raw) {
+            let m = ssn.lib.parsers.parse_blood_manifest(raw)
+            for d in m.deps {
+                if (d.name == "ui" || d.name == "ui.web" || d.name == "tui" || d.name == "motion") && !ssn.lib.text.vec_contains(ui_targets, d.name) {
+                    ui_targets.push(d.name.clone())
+                }
+            }
+        }
+    }
+    let has_ui_files = ssn.lib.fs.is_regular_file(std.path.join(root, "DESIGN.md"))
+        || ssn.lib.fs.is_regular_file(std.path.join(root, "UX.md"))
+        || ssn.lib.fs.is_regular_file(std.path.join(root, "index.html"))
+        || ssn.lib.fs.is_regular_file(std.path.join(root, "src/index.html"))
+    let has_e2e = has_e2e_file(root)
+    StackDetection { stacks, ui_targets, has_ui: ui_targets.len() > 0 || has_ui_files, has_e2e }
+}

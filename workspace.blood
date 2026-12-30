@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+/// SolidStateNetwork Blueprint-Website Workspace (100% Pure Blood v0.0.28).
+Workspace {
+    toolchain: "0.0.28"
+    members: [
+        ".agents/ssn"
+        "src"
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}

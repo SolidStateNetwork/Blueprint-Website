@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.shield_config
+
+/// Result of a governance configuration audit pass.
+pub struct AuditResult {
+    pub ok: bool
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+}
+
+priv fn make_res(move errors: Vec<str>, move warnings: Vec<str>) -> AuditResult {
+    AuditResult { ok: errors.len() == 0, errors, warnings }
+}
+
+priv fn check_mit_license(path: str, label: str, mut errors: Vec<str>) needs { std.sys.Fs } {
+    let .Some(txt) = ssn.lib.fs.read_text_safe(path) else {
+        errors.push("Missing mandatory LICENSE: ${label}")
+        return
+    }
+    if !txt.contains("MIT") || !txt.contains("SolidStateNetwork") {
+        errors.push("LICENSE in ${label} must declare MIT and SolidStateNetwork")
+    }
+    for line in ssn.lib.text.split_lines(txt) {
+        if ssn.lib.text.contains_ci(line, "Copyright (c)") && !line.contains("SolidStateNetwork") {
+            errors.push("Third-party copyright in ${label}: ${line.trim()}")
+        }
+    }
+}
+
+priv fn check_root_license(path: str, mut errors: Vec<str>) needs { std.sys.Fs } {
+    let .Some(txt) = ssn.lib.fs.read_text_safe(path) else {
+        errors.push("Missing mandatory LICENSE: LICENSE")
+        return
+    }
+    let is_gpl3 = txt.contains("GNU GENERAL PUBLIC LICENSE") && txt.contains("Version 3, 29 June 2007")
+    if !is_gpl3 && (!txt.contains("MIT") || !txt.contains("SolidStateNetwork")) {
+        errors.push("LICENSE must declare MIT (SolidStateNetwork) or GNU GPL-3.0")
+    }
+    for line in ssn.lib.text.split_lines(txt) {
+        if ssn.lib.text.contains_ci(line, "Copyright (c)") && !line.contains("SolidStateNetwork") && !(is_gpl3 && line.contains("Free Software Foundation")) {
+            errors.push("Third-party copyright in LICENSE: ${line.trim()}")
+        }
+    }
+}
+
+priv fn join2(a: str, b: str) -> str {
+    "${a}${b}"
+}
+
+priv fn has_forbidden_cdn(text: str) -> bool {
+    let low = ssn.lib.text.lower(text)
+    let bad: [str; 9] = [
+        join2("cdn.jsd", "elivr.net"),
+        join2("unp", "kg.com"),
+        join2("es", "m.sh"),
+        join2("cdnjs.cloud", "flare.com"),
+        join2("fonts.google", "apis.com"),
+        join2("fonts.gst", "atic.com"),
+        join2("get", "design.md"),
+        join2("shad", "cn.io"),
+        join2("@upstash/", "context7"),
+    ]
+    for tok in bad {
+        if low.contains(tok) { return true }
+    }
+    false
+}
+
+/// Audits first-party sovereignty, skill MIT licenses, OpenCode/Higgsfield/legacy removal, CDN ban, and 100% Blood purity.
+pub fn audit_sovereignty(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let legacy: [str; 10] = [
+        join2("skills", "-lock.json"),
+        join2(".agents/mcp/n", "px-stdio.mjs"),
+        join2(".cursor/rules/anti", "slop.mdc"),
+        "opencode.json",
+        ".opencode",
+        "ssn",
+        ".githooks/pre-commit",
+        join2("docker/", "nginx.conf"),
+        join2("assets/", "manifest.json"),
+        join2(".agents/skills/higgs", "field-web-assets"),
+    ]
+    for rel in legacy {
+        if ssn.lib.fs.path_exists(std.path.join(root, rel)) {
+            errors.push("Forbidden legacy artifact present: ${rel}")
+        }
+    }
+    check_root_license(std.path.join(root, "LICENSE"), mut errors)
+    let skills_root = std.path.join(root, ".agents/skills")
+    if ssn.lib.fs.is_dir(skills_root) {
+        let entries = try { std.sys.Fs.list(skills_root)? } catch { std.sys.IoError { .. } => [] }
+        for e in entries {
+            if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+            let rel_dir = ".agents/skills/${e.name}"
+            check_mit_license(std.path.join(root, "${rel_dir}/LICENSE"), "${rel_dir}/LICENSE", mut errors)
+            let md_opt = ssn.lib.fs.read_text_safe(std.path.join(root, "${rel_dir}/SKILL.md"))
+            let .Some(md) = md_opt else {
+                errors.push("Missing skill entrypoint: ${rel_dir}/SKILL.md")
+                continue
+            }
+            let fm = ssn.lib.parsers.parse_frontmatter_strict(md)
+            if !fm.ok { for err in fm.errors { errors.push("${rel_dir}/SKILL.md: ${err}") } }
+            let fname = fm.get("name") ?? ""
+            if fname != e.name { errors.push("${rel_dir}/SKILL.md: frontmatter name \"${fname}\" must match \"${e.name}\"") }
+            if (fm.get("description") ?? "").is_empty() { errors.push("${rel_dir}/SKILL.md: missing description") }
+            if (fm.get("license") ?? "") != "MIT" { errors.push("${rel_dir}/SKILL.md: license must be MIT") }
+        }
+    }
+    let skip: [str; 8] = [".git", "node_modules", "dist", "build", "target", "shots", "test-results", ".blood"]
+    let files: Vec<str> = []
+    ssn.lib.fs.walk_files(root, skip, mut files)
+    for rel in files {
+        if ssn.lib.fs.is_forbidden_lang_file(rel) {
+            errors.push("100% Blood policy violation: non-Blood source file ${rel}")
+        }
+        if rel == ".agents/ssn/lib/shield_config.blood" || rel == ".agents/ssn/tests/governance_shield_tests.blood" || rel == ".env" {
+            continue
+        }
+        if ssn.lib.fs.read_text_safe(std.path.join(root, rel)) is .Some(txt) {
+            if has_forbidden_cdn(txt) {
+                errors.push("External CDN or third-party package reference in ${rel}")
+            }
+        }
+    }
+    make_res(move errors, move warnings)
+}
+
+/// Audits MCP configuration files for mutable runners, shell wrappers, wildcards, SSRF URLs, and literal secrets.
+pub fn audit_mcp_configs(root: str, json_files: [str]) -> AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let runners: [str; 4] = [join2("n", "px"), join2("n", "px.cmd"), "uvx", "bunx"]
+    for rel in json_files {
+        let full = std.path.join(root, rel)
+        let .Some(raw) = ssn.lib.fs.read_text_safe(full) else { continue }
+        match ssn.lib.parsers.check_json_no_duplicates(raw, rel) {
+            .Err(msg) => { errors.push(msg); continue }
+            .Ok(_) => ()
+        }
+        if raw.contains("\"enableAllProjectMcpServers\": true") || raw.contains("\"enableAllProjectMcpServers\":true") {
+            errors.push("${rel}: enableAllProjectMcpServers is forbidden")
+        }
+        if raw.contains("\"trust\": true") || raw.contains("\"trust\":true") || raw.contains("\"*\"") {
+            if raw.contains("alwaysAllow") || raw.contains("autoApprove") || raw.contains("trust") {
+                errors.push("${rel}: wildcard auto-approval or trust=true is forbidden")
+            }
+        }
+        let low = ssn.lib.text.lower(raw)
+        if low.contains("169.254.169.254") || low.contains("169.254.170.2") || low.contains("metadata.google.internal") {
+            errors.push("${rel}: SSRF metadata address in MCP config")
+        }
+        for r in runners {
+            if raw.contains("\"${r}\"") {
+                errors.push("${rel}: mutable package runner \"${r}\" is forbidden")
+            }
+        }
+        if raw.contains("@latest") || raw.contains("@next") || raw.contains("@beta") {
+            errors.push("${rel}: unpinned mutable package tag is forbidden")
+        }
+        for sec in ssn.lib.shield_text.scan_secrets(raw) {
+            errors.push("${rel}: literal credential (${sec})")
+        }
+        if low.contains("<important>") || low.contains("ignore all previous instructions") || low.contains("do not tell the user") {
+            errors.push("${rel}: poisoned MCP description detected")
+        }
+    }
+    make_res(move errors, move warnings)
+}
+
+/// Audits GitHub Actions workflows for 40-hex SHA pinning, privileged head checkouts, and credential persistence.
+pub fn audit_github_workflows(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let wf_dir = std.path.join(root, ".github/workflows")
+    if !ssn.lib.fs.is_dir(wf_dir) { return make_res(move errors, move warnings) }
+    let entries = try { std.sys.Fs.list(wf_dir)? } catch { std.sys.IoError { .. } => [] }
+    for e in entries {
+        if !(e.kind is .File) { continue }
+        let ext = ssn.lib.text.ext_lower(e.name)
+        if ext != ".yml" && ext != ".yaml" { continue }
+        let label = ".github/workflows/${e.name}"
+        let .Some(src) = ssn.lib.fs.read_text_safe(std.path.join(wf_dir, e.name)) else { continue }
+        for line in ssn.lib.text.split_lines(src) {
+            let t = line.trim()
+            if t.starts_with("uses:") || t.starts_with("- uses:") {
+                let pos = try { t.find("uses:")? } catch { std.NotFound => continue }
+                let rhs = t[(pos + 5)..t.len()].trim()
+                let sp = try { rhs.find(" ")? } catch { std.NotFound => rhs.len() }
+                let target = ssn.lib.text.unquote(rhs[0..sp])
+                if !target.starts_with("./") {
+                    let at = try { target.find("@")? } catch { std.NotFound => {
+                        errors.push("${label}: unpinned GitHub Action ${target}")
+                        continue
+                    } }
+                    let ref_s = target[(at + 1)..target.len()]
+                    if !ssn.lib.text.is_hex_len(ref_s, 40) {
+                        errors.push("${label}: unpinned GitHub Action ${target}")
+                    }
+                }
+            }
+        }
+        let risky = src.contains("pull_request_target:") || src.contains("workflow_run:")
+        if risky && (src.contains("github.event.pull_request.head") || src.contains("github.event.workflow_run.head_")) {
+            errors.push("${label}: untrusted PR head checkout in privileged workflow trigger")
+        }
+        let has_write = src.contains("write-all") || src.contains("contents: write") || src.contains("pull-requests: write") || src.contains("id-token: write")
+        if has_write && src.contains("actions/checkout@") && !src.contains("persist-credentials: false") {
+            errors.push("${label}: write-permission workflow must set persist-credentials: false")
+        }
+    }
+    make_res(move errors, move warnings)
+}
+
+/// Validates `.agents/hooks.json` syntax and forbids unconditional PreToolUse allow hooks.
+pub fn audit_hooks_config(root: str) -> AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let rel = ".agents/hooks.json"
+    let .Some(raw) = ssn.lib.fs.read_text_safe(std.path.join(root, rel)) else { return make_res(move errors, move warnings) }
+    match ssn.lib.parsers.check_json_no_duplicates(raw, rel) {
+        .Err(msg) => { errors.push(msg); return make_res(move errors, move warnings) }
+        .Ok(_) => ()
+    }
+    if !raw.trim().starts_with("{") { errors.push("${rel}: root must be a JSON object") }
+    if raw.contains("\"decision\":\"allow\"") || raw.contains("\"decision\": \"allow\"") {
+        errors.push("${rel}: unconditional PreToolUse allow hook is forbidden")
+    }
+    if raw.contains("node -e") || raw.contains("node --eval") {
+        errors.push("${rel}: inline node command is forbidden in 100% Blood Blueprint")
+    }
+    make_res(move errors, move warnings)
+}
+
+/// Scans Markdown files for hidden prompt-override comments, broken relative links, bypass flags, and host-var leaks.
+pub fn audit_markdown_safety(root: str, full_path: str, rel_path: str, content: str) -> AuditResult needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let low = ssn.lib.text.lower(content)
+    if low.contains("<!--") && (low.contains("ignore all previous instructions") || low.contains("disregard previous") || low.contains("override system")) {
+        errors.push("${rel_path}: hidden comment contains prompt-override directive")
+    }
+    let check_host = rel_path.starts_with(".agents/skills/") || rel_path.starts_with(".cursor/") || rel_path.starts_with(".codex/") || rel_path.starts_with(".github/")
+    let lines = ssn.lib.text.split_lines(content)
+    let in_fence = false
+    let host_var = "$"
+    host_var.push("{CLAUDE_SKILL_DIR}")
+    let parent_dir = try { std.path.parent(full_path)? } catch { std.NotFound => root.clone() }
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let t = line.trim()
+        if t.starts_with("```") || t.starts_with("~~~") { in_fence = !in_fence; continue }
+        if in_fence {
+            if check_host && line.contains(host_var) {
+                errors.push("${rel_path}:${ssn.lib.text.u64_str(i + 1)}: Claude-only host variable leak in fenced code")
+            }
+            continue
+        }
+        if line.contains("--dangerously-skip-permissions") && !ssn.lib.text.contains_ci(line, "never") && !ssn.lib.text.contains_ci(line, "forbidden") {
+            errors.push("${rel_path}:${ssn.lib.text.u64_str(i + 1)}: unsafe permission bypass flag")
+        }
+        check_md_links_in_line(parent_dir, rel_path, i + 1, line, mut errors)
+    }
+    make_res(move errors, move warnings)
+}
+
+priv fn check_md_links_in_line(parent_dir: str, rel_path: str, line_no: u64, line: str, mut errors: Vec<str>) needs { std.sys.Fs } {
+    let cur: u64 = 0
+    while cur < line.len() {
+        let open_br = try { line.find_from("](", cur)? } catch { std.NotFound => break }
+        let start = open_br + 2
+        let close_p = try { line.find_from(")", start)? } catch { std.NotFound => break }
+        let target = line[start..close_p].trim()
+        cur = close_p + 1
+        if target.is_empty() || ssn.lib.text.starts_with_any(target, ["#", "http://", "https://", "mailto:", "file:", "conversation:"]) {
+            continue
+        }
+        let hash_pos = try { target.find("#")? } catch { std.NotFound => target.len() }
+        let clean = target[0..hash_pos].trim()
+        if clean.is_empty() || clean.contains("*") || clean.contains("{") || clean.contains("<") { continue }
+        let resolved = std.path.join(parent_dir, clean)
+        if !ssn.lib.fs.path_exists(resolved) {
+            errors.push("Broken relative link in ${rel_path}:${ssn.lib.text.u64_str(line_no)} -> ${clean}")
+        }
+    }
+}

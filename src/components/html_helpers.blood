@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn esc(s: str) -> str {
+    html.escape_text(s)
+}
+
+pub fn esc_attr(s: str) -> str {
+    html.escape_attr(s)
+}
+
+pub fn safe_url(raw: str) -> str {
+    match try html.Url.parse(raw) {
+        .Ok(u) => u.as_str().to_owned(),
+        .Err(_) => "about:invalid",
+    }
+}
+
+pub fn esc_json_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4)
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let ch = b[i]
+        if ch == '"' {
+            out.push_str("\\\"")
+        } else if ch == '\\' {
+            out.push_str("\\\\")
+        } else if ch == '<' {
+            out.push_str("\\u003c")
+        } else if ch == '>' {
+            out.push_str("\\u003e")
+        } else if ch == '\n' {
+            out.push_str("\\n")
+        } else if ch == '\r' {
+            out.push_str("\\r")
+        } else if ch == '\t' {
+            out.push_str("\\t")
+        } else {
+            out.push_byte(ch)
+        }
+    }
+    out.into_str_lossy()
+}
+
+pub fn fnv1a_hex8(content: str) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(std.bytes.of_str(content))
+    let full = std.enc.hex_32(h.finish())
+    full[0..8].clone()
+}
+
+pub fn sanitize_tel_href(phone: str) -> Option<str> {
+    let trimmed = phone.trim()
+    if trimmed.is_empty() || trimmed.starts_with("[") {
+        return .None
+    }
+    let out = std.bytes.Bytes.with_capacity(trimmed.len() + 4)
+    out.push_str("tel:")
+    let b: [u8] = trimmed
+    let has_digit = false
+    for i in 0..b.len() {
+        let ch = b[i]
+        if ch >= '0' && ch <= '9' {
+            out.push_byte(ch)
+            has_digit = true
+        } else if ch == '+' {
+            out.push_byte(ch)
+        }
+    }
+    if has_digit { .Some(out.into_str_lossy()) } else { .None }
+}
+
+pub fn build_sitemap_xml(domain: str, routes: Vec<str>) -> str {
+    let base = normalize_domain(domain)
+    let out = std.bytes.Bytes.with_capacity(256)
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push_str("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
+    for route in routes {
+        let loc = esc(join_url(base, route))
+        out.push_str("  <url><loc>")
+        out.push_str(loc)
+        out.push_str("</loc></url>\n")
+    }
+    out.push_str("</urlset>\n")
+    out.into_str_lossy()
+}

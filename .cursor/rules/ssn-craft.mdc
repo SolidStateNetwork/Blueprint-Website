@@ -1,0 +1,6 @@
+---
+description: "SolidStateNetwork UI, UX, accessibility, and copy craft rules"
+alwaysApply: true
+---
+
+Enforce `--site-*` token references defined in `DESIGN.md` and `src/styles/tokens.blood` (zero raw color literals outside `src/styles/tokens.blood`). Maintain WCAG 2.1 AA contrast (`>= 4.5:1` body, `>= 3.0:1` large/UI), semantic landmarks, `>= 44x44px` mobile tap targets, zero horizontal overflow down to `320px`, `prefers-reduced-motion: reduce`, self-hosted `.woff2` fonts, and zero executable inline JavaScript.

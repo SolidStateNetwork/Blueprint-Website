@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+test "bsqlite WAL memory store saves, searches via FTS5, and scores instincts" {
+    provide { std.sys.Host } {
+        let db_opt = ssn.lib.memory.open_db(":memory:", true)?
+        let .Some(db) = db_opt else { assert false; return }
+
+        let saved = ssn.lib.memory.save_memory(mut db, "mem_test_1", "decision", "project", "Pure Blood Runtime", "Use blood-browser v0.1.12 for loopback E2E testing.", "[\"blood\"]", "antigravity", "2026-12-30T00:00:00Z")
+        assert saved is .Ok(_)
+
+        let hits = ssn.lib.memory.search_memories(mut db, "blood-browser", "", "", 10)
+        assert hits.len() == 1
+        assert hits[0].id == "mem_test_1"
+
+        let r1 = ssn.lib.memory.read_memory(mut db, "mem_test_1")
+        assert r1 is .Some(_)
+
+        let i1 = ssn.lib.memory.upsert_instinct(mut db, "ins_1", "UI change", "run ssn.e2e.main", "e2e", "confirm", "passed", "2026-12-30T00:00:00Z")
+        assert i1 is .Ok(_)
+
+        let doc = ssn.lib.memory.get_memory_doctor(mut db, ":memory:")
+        assert doc.ok
+        assert doc.integrity_ok
+        assert doc.fts_synced
+        db.close()
+    }
+}
+
+test "memory MCP JSON-RPC handles initialize, tools/list, and tools/call" {
+    provide { std.sys.Host } {
+        let init_flag = false
+        let seq: u64 = 0
+        let init_req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\"}}"
+        let r1 = ssn.mcp.handle_line(init_req, ":memory:", "claude", mut init_flag, mut seq)
+        let .Some(s1) = r1 else { assert false; return }
+        assert s1.contains("ssn-memory-mcp")
+        assert init_flag
+
+        let list_req = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"
+        let .Some(s2) = ssn.mcp.handle_line(list_req, ":memory:", "claude", mut init_flag, mut seq) else { assert false; return }
+        assert s2.contains("memory_save")
+        assert s2.contains("memory_search")
+        assert s2.contains("instinct_upsert")
+
+        let doc_req = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_doctor\",\"arguments\":{}}}"
+        let .Some(s3) = ssn.mcp.handle_line(doc_req, ":memory:", "claude", mut init_flag, mut seq) else { assert false; return }
+        assert s3.contains("integrityOk")
+    }
+}
+
+test "pre_tool hook enforces Claude exit 2 vs Antigravity exit 0 JSON protocol" {
+    provide { std.sys.Host } {
+        let d_block = ssn.hooks.pre_tool.evaluate_pre_tool("run_command", "", "git push --force origin main", ".")
+        assert d_block.decision == "deny"
+
+        let cl = ssn.hooks.pre_tool.format_pre_tool_response(d_block, "claude")
+        assert cl.exit_code == 2
+
+        let ag = ssn.hooks.pre_tool.format_pre_tool_response(d_block, "antigravity")
+        assert ag.exit_code == 0
+        assert ag.stdout.contains("\"decision\":\"deny\"")
+
+        let d_roe = ssn.hooks.pre_tool.evaluate_pre_tool("write_to_file", ".ai/06-roe-scope.md", "", ".", "standard", "build", "pentest")
+        assert d_roe.decision == "deny"
+
+        let d_ok = ssn.hooks.pre_tool.evaluate_pre_tool("run_command", "", "blood check", ".")
+        assert d_ok.decision == "allow"
+    }
+}

@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+struct Highlight {
+    number: str
+    title: str
+    text: str
+}
+
+pub fn render_index_page(cfg: SiteConfig, faqs: Vec<FaqEntry>, css_href: str) -> str {
+    let items: Vec<Highlight> = [
+        Highlight {
+            number: "01",
+            title: "Leistung 1",
+            text: "Kurze, präzise Beschreibung der ersten Kernleistung und ihres konkreten Nutzens für Ihre Zielgruppe.",
+        },
+        Highlight {
+            number: "02",
+            title: "Leistung 2",
+            text: "Kurze, präzise Beschreibung der zweiten Kernleistung – klar strukturiert und auf jedem Endgerät gut lesbar.",
+        },
+        Highlight {
+            number: "03",
+            title: "Leistung 3",
+            text: "Kurze, präzise Beschreibung der dritten Kernleistung mit direktem Weg zur Kontaktaufnahme.",
+        },
+    ]
+    let body = std.bytes.Bytes.with_capacity(2048)
+    body.push_str("<section class=\"site-hero\">\n  <div class=\"site-container\">\n    <div class=\"site-hero-copy\">\n")
+    body.push_str("      <p class=\"site-eyebrow\">${esc(cfg.brandName)}</p>\n")
+    body.push_str("      <h1 class=\"text-fluid-hero site-hero-title\">${esc(cfg.tagline)}</h1>\n")
+    body.push_str("      <p class=\"site-lead\">Ersetzen Sie diesen Einleitungstext nach dem Ausfüllen von <code>docs/BRIEF.md</code> durch das konkrete Nutzenversprechen für Ihre Besucherinnen und Besucher.</p>\n")
+    body.push_str("      <div class=\"site-actions\">\n")
+    body.push_str("        <a href=\"${esc_attr(safe_url(cfg.ctaHref))}\" class=\"site-btn-primary\">${esc(cfg.ctaLabel)}</a>\n")
+    body.push_str("        <a href=\"#leistungen\" class=\"site-btn-secondary\">Leistungen ansehen</a>\n")
+    body.push_str("      </div>\n    </div>\n  </div>\n</section>\n")
+    body.push_str("<section id=\"leistungen\" class=\"site-section site-section-surface\">\n  <div class=\"site-container\">\n")
+    body.push_str("    <h2 class=\"text-fluid-section\">Leistungen</h2>\n    <div class=\"site-grid-3\">\n")
+    for item in items {
+        body.push_str("      <article class=\"site-card\">\n")
+        body.push_str("        <p class=\"site-eyebrow\">${esc(item.number)}</p>\n")
+        body.push_str("        <h3 class=\"site-card-title\">${esc(item.title)}</h3>\n")
+        body.push_str("        <p class=\"site-card-text\">${esc(item.text)}</p>\n")
+        body.push_str("      </article>\n")
+    }
+    body.push_str("    </div>\n  </div>\n</section>\n")
+    body.push_str("<section id=\"ueber-uns\" class=\"site-section\">\n  <div class=\"site-container\">\n    <div class=\"site-prose-block\">\n")
+    body.push_str("      <h2 class=\"text-fluid-section\">Über uns</h2>\n")
+    body.push_str("      <p class=\"site-card-text\">Platzhalterbereich für Unternehmensprofil, Referenzen oder eine optionale Blood-WebAssembly-Komponente (unter <code>src/</code>).</p>\n")
+    body.push_str("    </div>\n  </div>\n</section>\n")
+    body.push_str(render_faq_section("faq", cfg.locale, faqs, true))
+    body.push_str(render_contact_section(cfg, "kontakt"))
+    let meta = PageMeta {
+        title: cfg.brandName.clone(),
+        description: cfg.defaultDescription.clone(),
+        pathname: "/",
+        css_href: css_href.clone(),
+        locale: cfg.locale.clone(),
+        noindex: false,
+    }
+    render_layout(cfg, meta, body.into_str_lossy())
+}

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.cdp
+
+/// Checks whether a URL is permitted under `--offline` loopback-only airgap mode.
+pub fn is_allowed_offline_url(raw_url: str) -> bool {
+    if raw_url.is_empty() || raw_url.starts_with("about:") || raw_url.starts_with("data:") || raw_url.starts_with("blob:") {
+        return true
+    }
+    match ssn.lib.roe.parse_url_origin(raw_url) {
+        .Some((_, host, _)) => ssn.lib.roe.is_loopback_host(host)
+        .None => false
+    }
+}
+
+/// Resolves the preferred headless engine (`blood-browser` first, zero Chrome dependency required).
+pub fn find_browser() -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    ssn.lib.browser.find_blood_browser()
+}
+
+/// Evaluates JavaScript layout/WCAG/SEO inspection against a URL or inline HTML using `blood-browser`.
+pub fn inspect_url_json(url: str, script: str, offline: bool = true, width: u64 = 1440, height: u64 = 900) -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if offline && !is_allowed_offline_url(url) {
+        return ssn.lib.fs.GitResult { ok: false, stdout: "", stderr: "Blocked non-loopback URL under --offline airgap: ${url}", status: 1 }
+    }
+    let .Some(bin) = find_browser() else {
+        return ssn.lib.fs.GitResult { ok: false, stdout: "", stderr: "blood-browser not found", status: 127 }
+    }
+    let args: Vec<str> = [
+        "eval", url.clone(), "--viewport", "${ssn.lib.text.u64_str(width)}x${ssn.lib.text.u64_str(height)}",
+        "--script", script.clone(),
+    ]
+    if offline { args.push("--allow-private-networks") }
+    let cmd = std.sys.command(bin)
+    cmd.args = args
+    ssn.lib.fs.run_cmd_capture(cmd)
+}
+
+/// Captures a PNG screenshot for `url` at `(width, height)` via `blood-browser` (zero Chrome needed).
+pub fn capture_url_png(url: str, out_path: str, offline: bool = true, width: u64 = 1440, height: u64 = 900) -> ssn.lib.fs.GitResult needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if offline && !is_allowed_offline_url(url) {
+        return ssn.lib.fs.GitResult { ok: false, stdout: "", stderr: "Blocked non-loopback URL under --offline airgap: ${url}", status: 1 }
+    }
+    ssn.lib.browser.screenshot_url_to_png(url, out_path, width, height, offline)
+}

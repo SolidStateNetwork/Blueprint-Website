@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+priv fn is_png_file(path: str) -> bool needs { std.sys.Fs } {
+    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    if bytes.len() < 8 { return false }
+    bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+}
+
+test "visual_audit WCAG 2.1 AA contrast, CSS tokens, and SEO audit" {
+    assert ssn.visual_audit.passes_wcag_aa("#f1f5f9", "#0b0f14", false)
+    assert !ssn.visual_audit.passes_wcag_aa("#555555", "#666666", false)
+    let html = ssn.visual_audit.build_showcase_html("Blueprint Test", "Pure Blood visual audit")
+    let seo = ssn.visual_audit.audit_html_seo(html)
+    assert seo.ok
+    let toks = ssn.visual_audit.extract_css_tokens(":root {\n  --bg: #0b0f14;\n  --accent: #38bdf8;\n}\n")
+    assert toks.len() == 2
+}
+
+test "blood-browser renders showcase PNG and enforces offline airgap" {
+    provide { std.sys.Host } {
+        let out = "/tmp/ssn-e2e-showcase-test.png"
+        let _ = try { std.sys.Fs.remove(out)?; true } catch { std.sys.IoError { .. } => false }
+        let sr = ssn.visual_audit.render_showcase_png("SolidStateNetwork Blueprint", "100% Pure Blood + blood-browser v0.1.12", out)
+        assert sr.ok
+        assert is_png_file(out)
+        let _ = try { std.sys.Fs.remove(out)?; true } catch { std.sys.IoError { .. } => false }
+
+        assert ssn.lib.cdp.is_allowed_offline_url("http://127.0.0.1:8080/")
+        assert !ssn.lib.cdp.is_allowed_offline_url("https://example.com/")
+        let blocked = ssn.lib.cdp.capture_url_png("https://example.com/", "/tmp/ssn-should-not-exist.png", true, 800, 600)
+        assert !blocked.ok
+    }
+}
+
+test "blood-browser inline HTML DOM JS evaluation works without Chrome" {
+    provide { std.sys.Host } {
+        let html = "<!doctype html><html><body><h1 id=\"t\">Hello</h1><button id=\"b\" onclick=\"document.getElementById('t').textContent='Updated'\">Go</button></body></html>"
+        let ev = ssn.lib.browser.eval_html(html, "document.getElementById('b').click(); document.getElementById('t').textContent;")
+        assert ev.ok
+        assert ev.stdout.contains("Updated")
+    }
+}
+
+test "blood-browser MCP session blocks unauthorized external origins and reads a11y tree" {
+    provide { std.sys.Host } {
+        let sess = ssn.lib.browser.Session.open_loopback("http://127.0.0.1:18999", 1280, 800)?
+        defer sess.close()
+        let blocked = sess.goto("https://example.com/")?
+        assert !blocked.ok
+        assert blocked.text.contains("Origin blocked")
+        let tree = sess.a11y_tree()?
+        assert tree.ok
+    }
+}
+
+test "e2e_runner doctor detects blood-browser v0.1.12" {
+    provide { std.sys.Host } {
+        let (ok, info) = ssn.e2e.run_doctor()
+        assert ok
+        assert info.contains("0.1.12")
+    }
+}

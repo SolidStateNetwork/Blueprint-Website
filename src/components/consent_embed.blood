@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Renders a zero-JS 2-click DSGVO consent embed using `<details>` + named `<iframe>` target.
+pub fn render_consent_embed(
+    cfg: SiteConfig,
+    frame_id: str,
+    src: str,
+    title: str,
+    provider_name: str,
+    aspect_ratio: str,
+    allow: str,
+) -> str {
+    let du = is_informal(cfg)
+    let notice = if du {
+        "Beim Laden dieses externen Inhalts von $provider_name werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer"
+    } else {
+        "Beim Laden dieses externen Inhalts von $provider_name werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer"
+    }
+    let ratio = if aspect_ratio.is_empty() { "16 / 9" } else { aspect_ratio }
+    let perms = if allow.is_empty() { "fullscreen" } else { allow }
+    let target_name = "consent-frame-${esc_attr(frame_id)}"
+    let safe_src = esc_attr(safe_url(src))
+    let out = std.bytes.Bytes.with_capacity(768)
+    out.push_str("<details class=\"site-consent-stage\" style=\"aspect-ratio: ${esc_attr(ratio)};\" data-consent-embed>\n")
+    out.push_str("  <summary class=\"site-consent-inner\">\n")
+    out.push_str("    <p class=\"site-eyebrow\">${esc(provider_name)}</p>\n")
+    out.push_str("    <p class=\"site-card-title\">${esc(title)}</p>\n")
+    out.push_str("    <p class=\"site-card-text\">${esc(notice)} <a href=\"/datenschutz\">Datenschutzerklärung</a>.</p>\n")
+    out.push_str("    <span class=\"site-btn-primary\">Inhalt freigeben</span>\n")
+    out.push_str("  </summary>\n")
+    out.push_str("  <div class=\"site-consent-inner\">\n")
+    out.push_str("    <a href=\"$safe_src\" target=\"$target_name\" rel=\"noopener noreferrer\" class=\"site-btn-primary\">Externen Inhalt von ${esc(provider_name)} laden</a>\n")
+    out.push_str("    <iframe name=\"$target_name\" src=\"about:blank\" title=\"${esc_attr(title)}\" allow=\"${esc_attr(perms)}\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-popups\" class=\"site-consent-iframe\"></iframe>\n")
+    out.push_str("  </div>\n</details>\n")
+    out.into_str_lossy()
+}

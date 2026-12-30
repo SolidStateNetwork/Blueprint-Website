@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+test "roles normalization accepts supported roles and rejects unknown ones" {
+    assert ssn.lib.roles.normalize_roles("developer") is .Ok(_)
+    assert ssn.lib.roles.normalize_roles("architect,founder") is .Ok(_)
+    assert ssn.lib.roles.normalize_roles("pentest") is .Ok(_)
+    assert ssn.lib.roles.normalize_roles("hacker") is .Err(_)
+}
+
+test "loopback host and URL origin parsing enforce strict schemes and ports" {
+    assert ssn.lib.roe.is_loopback_host("127.0.0.1")
+    assert ssn.lib.roe.is_loopback_host("localhost")
+    assert ssn.lib.roe.is_loopback_host("::1")
+    assert !ssn.lib.roe.is_loopback_host("example.com")
+    assert !ssn.lib.roe.is_loopback_host("169.254.169.254")
+
+    assert ssn.lib.roe.parse_url_origin("http://127.0.0.1:8080/healthz") is .Some(("http", "127.0.0.1", 8080))
+    assert ssn.lib.roe.parse_url_origin("https://example.de/kontakt") is .Some(("https", "example.de", 443))
+    assert ssn.lib.roe.parse_url_origin("javascript:alert(1)") is .None
+}

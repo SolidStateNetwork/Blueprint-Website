@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.init
+
+priv const JSON_CONFIGS: [str; 4] = [".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json", ".agents/hooks.json"]
+priv const MCP_CONFIGS: [str; 3] = [".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json"]
+priv const ENV_TEMPLATE: str = "# Local environment secrets (never commit .env)\nBLOOD_ENV=development\n"
+
+/// Doctor diagnostic report for Blueprint toolchains and repository integrity.
+pub struct DoctorReport {
+    pub ok: bool, pub blood_version: str, pub clang_version: str, pub blood_browser_version: str
+    pub bsqlite_ok: bool, pub git_version: str, pub gh_version: str, pub invalid_json: Vec<str>
+    pub claude_parity: bool, pub active_roles: Vec<str>, pub drift_ok: bool
+    pub detected_stacks: Vec<str>, pub has_ui: bool, pub has_e2e: bool
+}
+
+priv fn check_cmd_first_line(bin: str, args: [str], cwd: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    let av: Vec<str> = []
+    for a in args { av.push(a.clone()) }
+    cmd.args = av
+    cmd.cwd = cwd.clone()
+    let res = ssn.lib.fs.run_cmd_capture(cmd)
+    if !res.ok { return "missing" }
+    let lines = ssn.lib.text.split_lines(res.stdout.trim())
+    if lines.len() > 0 { lines[0].clone() } else { "ok" }
+}
+
+priv fn check_bsqlite_selftest() -> bool needs { std.sys.Fs } {
+    let ok = try {
+        let db_opt = ssn.lib.memory.open_db(":memory:", true)?
+        let .Some(db) = db_opt else { return false }
+        let doc = ssn.lib.memory.get_memory_doctor(mut db, ":memory:")
+        db.close()
+        doc.ok
+    } catch { std.sys.IoError { .. } | bsqlite.Error.Io | bsqlite.Error.Truncated | bsqlite.Error.Corrupt | bsqlite.Error.InvalidHeader | bsqlite.Error.Unsupported | bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Usage | bsqlite.Error.Ambiguous | bsqlite.Error.IntegerOverflow | bsqlite.Error.ResourceLimit | bsqlite.Error.Full | bsqlite.Error.BrokenPipe | bsqlite.Error.Busy | bsqlite.Error.Constraint | bsqlite.Error.Mismatch | bsqlite.Error.Transaction | bsqlite.Error.UnseededRandom => false }
+    ok
+}
+
+/// Runs environment and drift diagnostics for `root`.
+pub fn run_doctor(root: str) -> DoctorReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let blood_ver = check_cmd_first_line("blood", ["--version"], root)
+    let clang_ver = check_cmd_first_line("clang", ["--version"], root)
+    let bb_ver = ssn.lib.browser.blood_browser_version() ?? "not installed"
+    let bsqlite_ok = check_bsqlite_selftest()
+    let git_ver = check_cmd_first_line("git", ["--version"], root)
+    let gh_ver = check_cmd_first_line("gh", ["--version"], root)
+
+    let invalid_json: Vec<str> = []
+    for rel in JSON_CONFIGS {
+        let .Some(raw) = ssn.lib.fs.read_text_safe(std.path.join(root, rel)) else {
+            invalid_json.push("${rel} (missing)")
+            continue
+        }
+        match ssn.lib.parsers.check_json_no_duplicates(raw, rel) {
+            .Err(msg) => invalid_json.push(msg)
+            .Ok(_) => ()
+        }
+    }
+
+    let claude_dir = std.path.join(root, ".claude/skills")
+    let parity = ssn.lib.fs.is_dir(claude_dir)
+    if parity {
+        for s in ssn.verify.BUNDLED_SKILLS {
+            if !ssn.lib.fs.path_exists(std.path.join(claude_dir, "${s}/SKILL.md")) {
+                parity = false
+                break
+            }
+        }
+    }
+
+    let drift = ssn.lib.state.check_managed_drift(root)
+    let st_opt = ssn.lib.state.read_install_state(root)
+    let active_roles: Vec<str> = match st_opt { .Some(st) => st.roles, .None => ["developer"] }
+    let det = ssn.lib.detect.detect_project_stack(root)
+    let ok = blood_ver != "missing" && clang_ver != "missing" && bsqlite_ok && git_ver != "missing" && invalid_json.len() == 0 && drift.ok
+    DoctorReport {
+        ok, blood_version: blood_ver, clang_version: clang_ver, blood_browser_version: bb_ver,
+        bsqlite_ok, git_version: git_ver, gh_version: gh_ver, invalid_json,
+        claude_parity: parity, active_roles, drift_ok: drift.ok,
+        detected_stacks: det.stacks, has_ui: det.has_ui, has_e2e: det.has_e2e,
+    }
+}
+
+/// Mirrors all 13 skills to `.claude/skills/` with `disable-model-invocation: true` on user-invoked skills.
+pub fn mirror_skills_for_claude(root: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let src_root = std.path.join(root, ".agents/skills")
+    let dst_root = std.path.join(root, ".claude/skills")
+    std.sys.Fs.make_dir_all(dst_root)?
+    let mirrored: u64 = 0
+    for skill in ssn.verify.BUNDLED_SKILLS {
+        let src = std.path.join(src_root, skill)
+        if !ssn.lib.fs.is_dir(src) { continue }
+        let dst = std.path.join(dst_root, skill)
+        ssn.lib.fs.copy_dir_sync(src, dst)?
+        let md_path = std.path.join(dst, "SKILL.md")
+        if ssn.lib.fs.read_text_safe(md_path) is .Some(raw) {
+            std.sys.write_text(md_path, ssn.lib.compiler.project_claude_skill_md(raw))?
+        }
+        mirrored += 1
+    }
+    mirrored
+}
+
+/// Installs or chains the Git `pre-commit` hook to run `blood run ssn.verify.main`.
+pub fn install_pre_commit_hook(root: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let hr = ssn.lib.fs.run_git(root, ["rev-parse", "--git-path", "hooks"])
+    if !hr.ok || hr.stdout.trim().is_empty() { return false }
+    let hooks_dir = std.path.join(root, hr.stdout.trim())
+    let hook_file = std.path.join(hooks_dir, "pre-commit")
+    let ok = try {
+        std.sys.Fs.make_dir_all(hooks_dir)?
+        if !ssn.lib.fs.path_exists(hook_file) {
+            std.sys.write_text(hook_file, "#!/bin/sh\nblood run ssn.verify.main\n")?
+        } else if ssn.lib.fs.read_text_safe(hook_file) is .Some(existing) {
+            if !existing.contains("ssn.verify.main") {
+                let sep = if existing.is_empty() || existing.ends_with("\n") { "" } else { "\n" }
+                std.sys.write_text(hook_file, "${existing}${sep}blood run ssn.verify.main\n")?
+            }
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    ok
+}
+
+/// Creates `.env` and `.env.example` if absent.
+pub fn ensure_env_files(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let created: Vec<str> = []
+    let names: [str; 2] = [".env.example", ".env"]
+    for name in names {
+        let p = std.path.join(root, name)
+        if !ssn.lib.fs.path_exists(p) {
+            std.sys.write_text(p, ENV_TEMPLATE)?
+            created.push(name.clone())
+        }
+    }
+    created
+}
+
+/// Scaffolds a new Blood package with explicit `caps`, unit test, and `blood-browser` E2E test.
+pub fn scaffold_package(root: str, pkg_name: str) -> Result<Vec<str>, str> needs { std.sys.Fs } {
+    if !ssn.lib.text.is_ident(pkg_name) {
+        return .Err("Invalid scaffold package name \"${pkg_name}\" (use ASCII identifier)")
+    }
+    let dir = std.path.join(root, pkg_name)
+    let created: Vec<str> = []
+    let ok = try {
+        std.sys.Fs.make_dir_all(dir)?
+        let pkg_path = std.path.join(dir, "package.blood")
+        if !ssn.lib.fs.path_exists(pkg_path) {
+            let m = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\nPackage {\n    name: \"${pkg_name}\"\n    entry: \"${pkg_name}.main\"\n    caps: [.Fs, .Stdio, .Clock]\n    test_caps: [.Fs, .Stdio, .Clock, .Env, .Process, .Net]\n}\n"
+            std.sys.write_text(pkg_path, m)?
+            created.push("${pkg_name}/package.blood")
+        }
+        let main_path = std.path.join(dir, "main.blood")
+        if !ssn.lib.fs.path_exists(main_path) {
+            let src = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\nnamespace ${pkg_name}\n\n/// Entrypoint for ${pkg_name}.\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    std.sys.Stdio.write_out(\"${pkg_name} ready\\n\")?\n}\n"
+            std.sys.write_text(main_path, src)?
+            created.push("${pkg_name}/main.blood")
+        }
+        let unit_path = std.path.join(dir, "main_tests.blood")
+        if !ssn.lib.fs.path_exists(unit_path) {
+            let ut = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\nnamespace ${pkg_name}\n\ntest \"${pkg_name} smoke\" {\n    assert true\n}\n"
+            std.sys.write_text(unit_path, ut)?
+            created.push("${pkg_name}/main_tests.blood")
+        }
+        let e2e_path = std.path.join(dir, "e2e_tests.blood")
+        if !ssn.lib.fs.path_exists(e2e_path) {
+            let et = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\nnamespace ${pkg_name}\n\n// Replace URL with your local pkg/http server origin and run via `blood test`.\n// See `.agents/skills/ssn-e2e/SKILL.md` for `ssn.lib.browser.Session.open_loopback`.\ntest \"${pkg_name} e2e placeholder\" {\n    assert \"${pkg_name}\".len() > 0\n}\n"
+            std.sys.write_text(e2e_path, et)?
+            created.push("${pkg_name}/e2e_tests.blood")
+        }
+        let ws_path = std.path.join(root, "workspace.blood")
+        if ssn.lib.fs.read_text_safe(ws_path) is .Some(ws) {
+            if !ws.contains("\"${pkg_name}\"") {
+                let updated = ws.replace("members: [", "members: [\"${pkg_name}\", ")
+                std.sys.write_text(ws_path, updated)?
+            }
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !ok { return .Err("Failed to scaffold package ${pkg_name}") }
+    .Ok(created)
+}
+
+/// Optionally adds `blood-browser` MCP server entry to `.mcp.json`, `.vscode/mcp.json`, and `.cursor/mcp.json`.
+pub fn register_browser_mcp(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let updated: Vec<str> = []
+    for rel in MCP_CONFIGS {
+        let full = std.path.join(root, rel)
+        let .Some(raw) = ssn.lib.fs.read_text_safe(full) else { continue }
+        if raw.contains("\"blood-browser\"") { continue }
+        let entry = if rel == ".vscode/mcp.json" {
+            "    \"blood-browser\": {\n      \"type\": \"stdio\",\n      \"command\": \"blood-browser\",\n      \"args\": [\"mcp\", \"--tools\", \"tabs,tree,goto,click,fill,wait,find,elements,forms,extract,screenshot\", \"--allow-private-networks\"]\n    },\n"
+        } else {
+            "    \"blood-browser\": {\n      \"command\": \"blood-browser\",\n      \"args\": [\"mcp\", \"--tools\", \"tabs,tree,goto,click,fill,wait,find,elements,forms,extract,screenshot\", \"--allow-private-networks\"]\n    },\n"
+        }
+        let next = raw.replace("\"ssn-memory\": {", "${entry}    \"ssn-memory\": {")
+        if next != raw {
+            std.sys.write_text(full, next)?
+            updated.push(rel.clone())
+        }
+    }
+    updated
+}
+
+/// Cleans generated projections while preserving canonical `.agents/` sources.
+pub fn clean_generated(root: str, force: bool = false) -> Vec<str> needs { std.sys.Fs } {
+    let removed = ssn.lib.state.clean_managed_files(root, force)
+    let dirs: [str; 2] = [".claude/skills", ".cursor/skills"]
+    for d in dirs {
+        let full = std.path.join(root, d)
+        if ssn.lib.fs.is_dir(full) {
+            let _ = try { std.sys.Fs.remove_tree(full)?; removed.push(d.clone()); true } catch { std.sys.IoError { .. } => false }
+        }
+    }
+    let claude_root = std.path.join(root, ".claude")
+    if ssn.lib.fs.is_dir(claude_root) {
+        let ents = try { std.sys.Fs.list(claude_root)? } catch { std.sys.IoError { .. } => [] }
+        if ents.len() == 0 {
+            let _ = try { std.sys.Fs.remove(claude_root)?; true } catch { std.sys.IoError { .. } => false }
+        }
+    }
+    removed
+}
+
+priv fn flag_value(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+priv fn render_doctor_json(d: DoctorReport) -> str {
+    let ij = "["; for i in 0..d.invalid_json.len() { if i > 0 { ij.push(", ") }; ij.push(ssn.lib.text.json_quote(d.invalid_json[i])) }; ij.push("]")
+    let rl = "["; for i in 0..d.active_roles.len() { if i > 0 { rl.push(", ") }; rl.push(ssn.lib.text.json_quote(d.active_roles[i])) }; rl.push("]")
+    let st = "["; for i in 0..d.detected_stacks.len() { if i > 0 { st.push(", ") }; st.push(ssn.lib.text.json_quote(d.detected_stacks[i])) }; st.push("]")
+    "{\n  \"ok\": ${if d.ok { "true" } else { "false" }},\n  \"bloodVersion\": ${ssn.lib.text.json_quote(d.blood_version)},\n  \"clangVersion\": ${ssn.lib.text.json_quote(d.clang_version)},\n  \"bloodBrowserVersion\": ${ssn.lib.text.json_quote(d.blood_browser_version)},\n  \"bsqlite\": ${if d.bsqlite_ok { "true" } else { "false" }},\n  \"git\": ${ssn.lib.text.json_quote(d.git_version)},\n  \"gh\": ${ssn.lib.text.json_quote(d.gh_version)},\n  \"invalidJson\": ${ij},\n  \"claudeParity\": ${if d.claude_parity { "true" } else { "false" }},\n  \"activeRoles\": ${rl},\n  \"driftOk\": ${if d.drift_ok { "true" } else { "false" }},\n  \"detectedStacks\": ${st},\n  \"hasUi\": ${if d.has_ui { "true" } else { "false" }},\n  \"hasE2e\": ${if d.has_e2e { "true" } else { "false" }}\n}\n"
+}
+
+/// CLI entrypoint: `blood run ssn.init.main -- [options]`.
+pub fn main() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        std.sys.Stdio.write_out("Usage: blood run ssn.init.main -- [--role csv] [--stack auto|blood|none] [--harnesses all|csv] [--scaffold pkg] [--browser-mcp] [--doctor|--repair|--clean] [--force] [--json]\n")?
+        return
+    }
+    if has_flag(args, "--doctor") {
+        let rep = run_doctor(".")
+        std.sys.Stdio.write_out(render_doctor_json(rep))?
+        if !rep.ok { fail std.sys.io(std.sys.IoKind.Invalid, "doctor check failed") }
+        return
+    }
+    if has_flag(args, "--clean") {
+        let removed = clean_generated(".", has_flag(args, "--force"))
+        std.sys.Stdio.write_out("Cleaned ${ssn.lib.text.u64_str(removed.len())} generated item(s).\n")?
+        return
+    }
+    let roles_csv = flag_value(args, "--role") ?? "developer"
+    let stacks_opt = flag_value(args, "--stack") ?? "auto"
+    let harnesses_csv = flag_value(args, "--harnesses") ?? "all"
+    let force = has_flag(args, "--force") || has_flag(args, "--repair")
+    let roles = match ssn.lib.roles.normalize_roles(roles_csv) {
+        .Ok(r) => r
+        .Err(m) => fail std.sys.io(std.sys.IoKind.Invalid, m)
+    }
+    if !has_flag(args, "--repair") {
+        let _ = ensure_env_files(".")?
+        let _ = install_pre_commit_hook(".")
+    }
+    let _ = ssn.lib.roles.apply_roles(".", roles, force)?
+    let comp = match ssn.lib.compiler.compile_harnesses(".", harnesses_csv, stacks_opt, roles_csv, force) {
+        .Ok(c) => c
+        .Err(m) => fail std.sys.io(std.sys.IoKind.Invalid, m)
+    }
+    let mirrored = mirror_skills_for_claude(".")?
+    if flag_value(args, "--scaffold") is .Some(pkg_name) {
+        let _ = match scaffold_package(".", pkg_name) {
+            .Ok(c) => c
+            .Err(m) => fail std.sys.io(std.sys.IoKind.Invalid, m)
+        }
+    }
+    if has_flag(args, "--browser-mcp") {
+        let _ = register_browser_mcp(".")?
+    }
+    std.sys.Stdio.write_out("Ready (roles: ${std.text.join(comp.roles, ",")}, harnesses: ${std.text.join(comp.harnesses, ",")}, stacks: ${std.text.join(comp.compiled_stacks, ",")}, claude mirror: ${ssn.lib.text.u64_str(mirrored)} skills)\n")?
+}

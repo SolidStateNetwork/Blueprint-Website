@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.state
+
+/// Relative path of the SHA-256 install receipt.
+pub const INSTALL_STATE_REL_PATH: str = ".agents/install-state.json"
+/// Receipt schema identifier.
+pub const INSTALL_STATE_SCHEMA: str = "ssn.install-state.v1"
+
+priv const PROTECTED_FILES: [str; 14] = [
+    "workspace.blood", "blood-lint.json", ".agents/hooks.json", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+    ".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json", ".github/copilot-instructions.md",
+    ".cursor/rules/ssn-governance.mdc", ".cursor/rules/ssn-craft.mdc", "README.md", "LICENSE",
+]
+
+priv const PROTECTED_DIRS: [str; 6] = [
+    ".agents/ssn", ".agents/agents", ".agents/stacks", ".agents/roles", ".agents/skills", ".ai",
+]
+
+priv const PRUNABLE_DIRS: [str; 9] = [
+    ".claude/agents", ".claude/rules", ".claude", ".codex/agents", ".codex",
+    ".agents/rules", ".cursor/agents", ".github/agents", ".github/instructions",
+]
+
+/// A managed generated file entry tracked in `install-state.json`.
+pub struct ManagedFile {
+    pub path: str
+    pub sha256: str
+    pub ownership: str
+}
+
+/// Persisted install receipt state.
+pub struct InstallState {
+    pub schema_version: str
+    pub updated_at: str
+    pub harnesses: Vec<str>
+    pub stacks: Vec<str>
+    pub roles: Vec<str>
+    pub files: Vec<ManagedFile>
+}
+
+/// Result of attempting to write a managed projection file.
+pub struct WriteResult {
+    pub written: bool
+    pub skipped: bool
+    pub status: str
+    pub path: str
+    pub sha256: str
+    pub ownership: str
+}
+
+/// Drift detection report.
+pub struct DriftReport {
+    pub ok: bool
+    pub drifted: Vec<str>
+    pub missing: Vec<str>
+}
+
+/// Computes lowercase SHA-256 hex digest of UTF-8 text.
+pub fn sha256_text(text: str) -> str {
+    let bytes: [u8] = text
+    let digest = std.crypto.sha256(bytes)
+    std.enc.hex_str(digest)
+}
+
+/// Normalizes a repo-relative path and rejects traversal, absolute paths, and drive letters.
+pub fn normalize_rel_path(rel_path: str) -> Result<str, str> {
+    let norm = ssn.lib.text.to_posix(rel_path.trim())
+    if norm.is_empty() || norm.starts_with("/") {
+        return .Err("Invalid repository-relative path: ${rel_path}")
+    }
+    let bs: [u8] = norm
+    if bs.len >= 2 && ssn.lib.text.is_ascii_alpha(bs[0]) && bs[1] == ':' {
+        return .Err("Invalid repository-relative path: ${rel_path}")
+    }
+    for part in norm.split("/") {
+        if part.is_empty() || part == "." || part == ".." {
+            return .Err("Invalid repository-relative path: ${rel_path}")
+        }
+    }
+    .Ok(norm)
+}
+
+/// Returns true if `rel_path` belongs to Blueprint's protected source surface.
+pub fn is_protected_path(rel_path: str) -> bool {
+    let .Ok(norm) = normalize_rel_path(rel_path) else { return true }
+    if ssn.lib.text.vec_contains(PROTECTED_FILES, norm) { return true }
+    for d in PROTECTED_DIRS {
+        if norm == d || norm.starts_with("${d}/") { return true }
+    }
+    false
+}
+
+/// Rejects any symlink segment along `norm_rel` under `root`.
+pub fn assert_no_symlink_chain(root: str, norm_rel: str) -> Result<str, str> needs { std.sys.Fs } {
+    let cursor = root.clone()
+    for seg in norm_rel.split("/") {
+        cursor = std.path.join(cursor, seg)
+        if ssn.lib.fs.is_symlink(cursor) {
+            return .Err("Refusing symbolic link path: ${norm_rel}")
+        }
+    }
+    .Ok(cursor)
+}
+
+/// Reads `.agents/install-state.json` if present.
+pub fn read_install_state(root: str) -> Option<InstallState> needs { std.sys.Fs } {
+    let .Ok(full) = assert_no_symlink_chain(root, INSTALL_STATE_REL_PATH) else { return .None }
+    let .Some(raw) = ssn.lib.fs.read_text_safe(full) else { return .None }
+    let cur = std.json.Cursor.new(raw)
+    let schema = try { cur.field("schemaVersion")?.as_str()? } catch { std.json.Bad { .. } => return .None }
+    if schema != INSTALL_STATE_SCHEMA { return .None }
+    let u_opt: Option<str> = try { .Some(cur.field("updatedAt")?.as_str()?) } catch { std.json.Bad { .. } => .None }
+    let updated = u_opt ?? ""
+    let harnesses = read_str_arr(cur, "harnesses")
+    let stacks = read_str_arr(cur, "stacks")
+    let roles = read_str_arr(cur, "roles")
+    let files: Vec<ManagedFile> = []
+    let fcur_opt: Option<std.json.Cursor> = try { cur.get_field("files")? } catch { std.json.Bad { .. } => .None }
+    if fcur_opt is .Some(fcur) {
+        let idx: u64 = 0
+        while idx < 512 {
+            let item = try { fcur.index(idx)? } catch { std.json.Bad { .. } => break }
+            let p = try { item.field("path")?.as_str()? } catch { std.json.Bad { .. } => break }
+            let h_opt: Option<str> = try { .Some(item.field("sha256")?.as_str()?) } catch { std.json.Bad { .. } => .None }
+            let h = h_opt ?? ""
+            let o = try { item.field("ownership")?.as_str()? } catch { std.json.Bad { .. } => "managed" }
+            files.push(ManagedFile { path: p, sha256: h, ownership: o })
+            idx += 1
+        }
+    }
+    .Some(InstallState { schema_version: schema, updated_at: updated, harnesses, stacks, roles, files })
+}
+
+priv fn read_str_arr(cur: std.json.Cursor, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let ac_opt: Option<std.json.Cursor> = try { cur.get_field(key)? } catch { std.json.Bad { .. } => .None }
+    if ac_opt is .Some(ac) {
+        let idx: u64 = 0
+        while idx < 128 {
+            let item = try { ac.index(idx)? } catch { std.json.Bad { .. } => break }
+            let s = try { item.as_str()? } catch { std.json.Bad { .. } => break }
+            out.push(s)
+            idx += 1
+        }
+    }
+    out
+}
+
+priv fn json_str_array(items: [str]) -> str {
+    let out = "["
+    for i in 0..items.len {
+        if i > 0 { out.push(", ") }
+        out.push(ssn.lib.text.json_quote(items[i]))
+    }
+    out.push("]")
+    out
+}
+
+/// Persists `.agents/install-state.json` deterministically.
+pub fn write_install_state(root: str, st: InstallState) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = match assert_no_symlink_chain(root, INSTALL_STATE_REL_PATH) {
+        .Ok(p) => p
+        .Err(msg) => fail std.sys.io(std.sys.IoKind.Invalid, msg)
+    }
+    let out = "{\n"
+    out.push("  \"schemaVersion\": ${ssn.lib.text.json_quote(INSTALL_STATE_SCHEMA)},\n")
+    out.push("  \"updatedAt\": ${ssn.lib.text.json_quote(st.updated_at)},\n")
+    out.push("  \"harnesses\": ${json_str_array(st.harnesses)},\n")
+    out.push("  \"stacks\": ${json_str_array(st.stacks)},\n")
+    out.push("  \"roles\": ${json_str_array(st.roles)},\n")
+    out.push("  \"files\": [\n")
+    for i in 0..st.files.len() {
+        let f = st.files[i]
+        let comma = if i + 1 < st.files.len() { "," } else { "" }
+        out.push("    { \"path\": ${ssn.lib.text.json_quote(f.path)}, \"sha256\": ${ssn.lib.text.json_quote(f.sha256)}, \"ownership\": ${ssn.lib.text.json_quote(f.ownership)} }${comma}\n")
+    }
+    out.push("  ]\n}\n")
+    ssn.lib.fs.write_text_parents(full, out)?
+}
+
+/// Finds a previously recorded hash for `norm_rel`.
+pub fn lookup_prev(prev: [ManagedFile], norm_rel: str) -> Option<ManagedFile> {
+    for f in prev {
+        if f.path == norm_rel { return .Some(f.clone()) }
+    }
+    .None
+}
+
+/// Writes a generated file unless the user edited it locally (unless `force` is true).
+pub fn write_managed_file(root: str, rel_path: str, content: str, prev: [ManagedFile], force: bool = false, ownership: str = "managed") -> WriteResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    let norm = match normalize_rel_path(rel_path) {
+        .Ok(n) => n
+        .Err(m) => fail std.sys.io(std.sys.IoKind.Invalid, m)
+    }
+    if is_protected_path(norm) {
+        fail std.sys.io(std.sys.IoKind.Invalid, "Refusing to overwrite protected SSN source path: ${norm}")
+    }
+    let full = match assert_no_symlink_chain(root, norm) {
+        .Ok(p) => p
+        .Err(m) => fail std.sys.io(std.sys.IoKind.Invalid, m)
+    }
+    let next_hash = sha256_text(content)
+    if !ssn.lib.fs.path_exists(full) {
+        ssn.lib.fs.write_text_parents(full, content)?
+        return WriteResult { written: true, skipped: false, status: "created", path: norm, sha256: next_hash, ownership: ownership.clone() }
+    }
+    let current = ssn.lib.fs.read_text_safe(full) ?? ""
+    let cur_hash = sha256_text(current)
+    let prev_opt = lookup_prev(prev, norm)
+    let matches_prev = match prev_opt { .Some(e) => e.sha256 == cur_hash, .None => false }
+    if !force && !matches_prev {
+        let st = if prev_opt is .Some(_) { "skipped-user-edited" } else { "skipped-user-file" }
+        return WriteResult { written: false, skipped: true, status: st, path: norm, sha256: cur_hash, ownership: ownership.clone() }
+    }
+    if cur_hash == next_hash {
+        let own = match prev_opt { .Some(e) => e.ownership, .None => ownership.clone() }
+        return WriteResult { written: false, skipped: false, status: "unchanged", path: norm, sha256: next_hash, ownership: own }
+    }
+    ssn.lib.fs.write_text_parents(full, content)?
+    let st = if prev_opt is .Some(_) { "updated" } else { "forced" }
+    let own = match prev_opt { .Some(e) => e.ownership, .None => ownership.clone() }
+    WriteResult { written: true, skipped: false, status: st, path: norm, sha256: next_hash, ownership: own }
+}
+
+/// Checks SHA-256 drift and missing files against `.agents/install-state.json`.
+pub fn check_managed_drift(root: str) -> DriftReport needs { std.sys.Fs } {
+    let .Some(st) = read_install_state(root) else {
+        return DriftReport { ok: true, drifted: [], missing: [] }
+    }
+    let drifted: Vec<str> = []
+    let missing: Vec<str> = []
+    for f in st.files {
+        let full = std.path.join(root, f.path)
+        if !ssn.lib.fs.path_exists(full) { missing.push(f.path.clone()); continue }
+        if ssn.lib.fs.is_symlink(full) { drifted.push(f.path.clone()); continue }
+        let .Some(txt) = ssn.lib.fs.read_text_safe(full) else { drifted.push(f.path.clone()); continue }
+        if sha256_text(txt) != f.sha256 { drifted.push(f.path.clone()) }
+    }
+    DriftReport { ok: drifted.len() == 0 && missing.len() == 0, drifted, missing }
+}
+
+/// Removes unmodified managed projection files and prunes empty generated directories.
+pub fn clean_managed_files(root: str, force: bool = false) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(st) = read_install_state(root) else { return [] }
+    let removed: Vec<str> = []
+    let retained: Vec<ManagedFile> = []
+    for f in st.files {
+        if is_protected_path(f.path) { continue }
+        let .Ok(full) = assert_no_symlink_chain(root, f.path) else { continue }
+        if !ssn.lib.fs.path_exists(full) { continue }
+        let cur_txt = ssn.lib.fs.read_text_safe(full) ?? ""
+        if !force && sha256_text(cur_txt) != f.sha256 {
+            retained.push(f.clone())
+            continue
+        }
+        let _ = try { std.sys.Fs.remove(full)?; removed.push(f.path.clone()); true } catch { std.sys.IoError { .. } => false }
+    }
+    for rel_dir in PRUNABLE_DIRS {
+        let dp = std.path.join(root, rel_dir)
+        if ssn.lib.fs.is_dir(dp) {
+            let ents = try { std.sys.Fs.list(dp)? } catch { std.sys.IoError { .. } => continue }
+            if ents.len() == 0 {
+                let _ = try { std.sys.Fs.remove(dp)?; true } catch { std.sys.IoError { .. } => false }
+            }
+        }
+    }
+    let state_full = std.path.join(root, INSTALL_STATE_REL_PATH)
+    if retained.len() > 0 {
+        let next = InstallState { schema_version: st.schema_version, updated_at: st.updated_at, harnesses: st.harnesses, stacks: st.stacks, roles: st.roles, files: retained }
+        let _ = try { write_install_state(root, next)?; true } catch { std.sys.IoError { .. } => false }
+    } else if ssn.lib.fs.path_exists(state_full) {
+        let _ = try { std.sys.Fs.remove(state_full)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    removed
+}

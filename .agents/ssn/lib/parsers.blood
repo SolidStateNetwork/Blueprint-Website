@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.parsers
+
+/// Tracks nested JSON object keys for duplicate-key detection.
+priv struct JsonFrame {
+    priv is_obj: bool
+    priv expect_key: bool
+    priv keys: Vec<str>
+}
+
+/// Validates JSON syntax via `std.json.Cursor` and rejects duplicate object keys at any depth.
+pub fn validate_json_no_duplicates(raw: str, label: str = "JSON") fails { std.Malformed } {
+    match check_json_no_duplicates(raw, label) {
+        .Ok(_) => ()
+        .Err(_) => fail std.Malformed { at: 0 }
+    }
+}
+
+/// Same as `parse_json_no_duplicates`, returning an explicit error message string on failure.
+pub fn check_json_no_duplicates(raw: str, label: str = "JSON") -> Result<str, str> {
+    let src = if raw.starts_with("\u{feff}") { raw[3..raw.len()].clone() } else { raw.clone() }
+    let bs: [u8] = src
+    let frames: Vec<JsonFrame> = []
+    let line: u64 = 1
+    let col: u64 = 1
+    let i: u64 = 0
+    while i < bs.len {
+        let ch = bs[i]
+        if ch == '\n' { line += 1; col = 1; i += 1; continue }
+        if ch == '{' {
+            frames.push(JsonFrame { is_obj: true, expect_key: true, keys: [] })
+        } else if ch == '[' {
+            frames.push(JsonFrame { is_obj: false, expect_key: false, keys: [] })
+        } else if ch == '}' || ch == ']' {
+            if frames.len() > 0 { let _ = try { let _ = frames.pop()?; true } catch { std.NotFound => false } }
+        } else if ch == ',' {
+            if frames.len() > 0 {
+                let top_i = frames.len() - 1
+                if frames[top_i].is_obj { frames[top_i].expect_key = true }
+            }
+        } else if ch == '"' {
+            let key_line = line
+            let key_col = col
+            let j = i + 1
+            while j < bs.len {
+                if bs[j] == '\n' { line += 1; col = 0 }
+                if bs[j] == '\\' && j + 1 < bs.len { j += 2; col += 2; continue }
+                if bs[j] == '"' { break }
+                j += 1
+                col += 1
+            }
+            if j >= bs.len { return .Err("Invalid JSON in ${label}: unterminated string") }
+            if frames.len() > 0 {
+                let top_i = frames.len() - 1
+                if frames[top_i].is_obj && frames[top_i].expect_key {
+                    let k = j + 1
+                    while k < bs.len && ssn.lib.text.is_ascii_ws(bs[k]) { k += 1 }
+                    if k < bs.len && bs[k] == ':' {
+                        let tok = src[i..(j + 1)]
+                        let decoded = try { std.json.decode<str>(tok)? } catch { std.json.Bad { .. } => src[(i + 1)..j].clone() }
+                        if ssn.lib.text.vec_contains(frames[top_i].keys, decoded) {
+                            return .Err("Duplicate JSON key \"${decoded}\" in ${label} at ${ssn.lib.text.u64_str(key_line)}:${ssn.lib.text.u64_str(key_col)}")
+                        }
+                        frames[top_i].keys.push(decoded)
+                        frames[top_i].expect_key = false
+                    }
+                }
+            }
+            col += (j - i) + 1
+            i = j + 1
+            continue
+        }
+        col += 1
+        i += 1
+    }
+    try {
+        let _ = std.json.decode<std.json.Value>(src)?
+        .Ok(src)
+    } catch {
+        std.json.Bad { .. } => .Err("Invalid JSON in ${label}")
+    }
+}
+
+/// Parsed dependency entry from a `package.blood` manifest.
+pub struct BloodDep {
+    pub name: str
+    pub source_kind: str
+    pub git_url: str
+    pub git_rev: str
+    pub allow_ffi: bool
+    pub allow_callbacks: bool
+    pub caps: Vec<str>
+}
+
+/// Parsed `Grant { via: [...], caps: [...] }` entry from `workspace.blood` or `package.blood`.
+pub struct BloodGrant {
+    pub via: Vec<str>
+    pub caps: Vec<str>
+    pub allow_ffi: bool
+}
+
+/// Parsed `Package { ... }` or `Workspace { ... }` manifest.
+pub struct BloodManifest {
+    pub is_workspace: bool
+    pub name: str
+    pub toolchain: str
+    pub entry: str
+    pub members: Vec<str>
+    pub caps_declared: bool
+    pub caps: Vec<str>
+    pub test_caps: Vec<str>
+    pub ffi_declared: bool
+    pub deps: Vec<BloodDep>
+    pub grants: Vec<BloodGrant>
+}
+
+priv fn strip_line_comments(raw: str) -> str {
+    let lines = ssn.lib.text.split_lines(raw)
+    let out = ""
+    for line in lines {
+        let bs: [u8] = line
+        let in_str = false
+        let end = bs.len
+        let i: u64 = 0
+        while i + 1 < bs.len {
+            if bs[i] == '\\' && in_str { i += 2; continue }
+            if bs[i] == '"' { in_str = !in_str }
+            if !in_str && bs[i] == '/' && bs[i + 1] == '/' { end = i; break }
+            i += 1
+        }
+        out.push(line[0..end])
+        out.push("\n")
+    }
+    out
+}
+
+priv fn find_field_str(src: str, key: str) -> str {
+    let needle = "${key}:"
+    let pos = try { src.find(needle)? } catch { std.NotFound => return "" }
+    let rest = src[(pos + needle.len())..src.len()].trim()
+    if !rest.starts_with("\"") { return "" }
+    let bs: [u8] = rest
+    let i: u64 = 1
+    while i < bs.len {
+        if bs[i] == '\\' && i + 1 < bs.len { i += 2; continue }
+        if bs[i] == '"' { return rest[1..i].clone() }
+        i += 1
+    }
+    ""
+}
+
+priv fn find_field_list(src: str, key: str) -> (bool, Vec<str>) {
+    let needle = "${key}:"
+    let pos = try { src.find(needle)? } catch { std.NotFound => return (false, []) }
+    let rest = src[(pos + needle.len())..src.len()].trim()
+    if !rest.starts_with("[") { return (false, []) }
+    let close = try { rest.find("]")? } catch { std.NotFound => return (true, []) }
+    let inner = rest[1..close].trim()
+    let items: Vec<str> = []
+    if inner.is_empty() { return (true, items) }
+    let bs: [u8] = inner
+    let i: u64 = 0
+    while i < bs.len {
+        if bs[i] == '"' {
+            let j = i + 1
+            while j < bs.len && bs[j] != '"' { j += 1 }
+            if j < bs.len { items.push(inner[(i + 1)..j].clone()); i = j + 1; continue }
+        } else if bs[i] == '.' {
+            let j = i + 1
+            while j < bs.len && (ssn.lib.text.is_ascii_alnum(bs[j]) || bs[j] == '_') { j += 1 }
+            if j > i + 1 { items.push(inner[i..j].clone()); i = j; continue }
+        }
+        i += 1
+    }
+    (true, items)
+}
+
+priv fn extract_blocks(src: str, keyword: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let needle = "${keyword} {"
+    let cursor: u64 = 0
+    while cursor < src.len() {
+        let pos = try { src.find_from(needle, cursor)? } catch { std.NotFound => break }
+        let start = pos + needle.len() - 1
+        let bs: [u8] = src
+        let depth: u64 = 0
+        let in_str = false
+        let end = bs.len
+        let i = start
+        while i < bs.len {
+            if in_str && bs[i] == '\\' { i += 2; continue }
+            if bs[i] == '"' { in_str = !in_str }
+            else if !in_str && bs[i] == '{' { depth += 1 }
+            else if !in_str && bs[i] == '}' {
+                depth -= 1
+                if depth == 0 { end = i + 1; break }
+            }
+            i += 1
+        }
+        out.push(src[start..end].clone())
+        cursor = end
+    }
+    out
+}
+
+/// Parses a `Package { ... }` or `Workspace { ... }` Blood manifest file.
+pub fn parse_blood_manifest(raw: str) -> BloodManifest {
+    let src = strip_line_comments(raw)
+    let is_ws = src.contains("Workspace {")
+    let (caps_ok, caps) = find_field_list(src, "caps")
+    let (_, test_caps) = find_field_list(src, "test_caps")
+    let (_, members) = find_field_list(src, "members")
+    let deps: Vec<BloodDep> = []
+    for blk in extract_blocks(src, "Dep") {
+        let dname = find_field_str(blk, "name")
+        let skind = if blk.contains(".Git") { "git" } else if blk.contains(".Path") { "path" } else if blk.contains(".Blood") { "blood" } else { "workspace" }
+        let gurl = find_field_str(blk, "url")
+        let grev = find_field_str(blk, "rev")
+        let (_, dcaps) = find_field_list(blk, "caps")
+        let aff = blk.contains("allow_ffi: true")
+        let acb = blk.contains("allow_callbacks:")
+        deps.push(BloodDep { name: dname, source_kind: skind, git_url: gurl, git_rev: grev, allow_ffi: aff, allow_callbacks: acb, caps: dcaps })
+    }
+    let grants: Vec<BloodGrant> = []
+    for blk in extract_blocks(src, "Grant") {
+        let (_, via) = find_field_list(blk, "via")
+        let (_, gcaps) = find_field_list(blk, "caps")
+        grants.push(BloodGrant { via, caps: gcaps, allow_ffi: blk.contains("allow_ffi: true") })
+    }
+    BloodManifest {
+        is_workspace: is_ws,
+        name: find_field_str(src, "name"),
+        toolchain: find_field_str(src, "toolchain"),
+        entry: find_field_str(src, "entry"),
+        members,
+        caps_declared: caps_ok,
+        caps,
+        test_caps,
+        ffi_declared: src.contains("ffi:"),
+        deps,
+        grants,
+    }
+}

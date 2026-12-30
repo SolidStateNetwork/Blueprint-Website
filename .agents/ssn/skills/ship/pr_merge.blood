@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.ship.pr_merge
+
+/// Aggregated CI check verdict across GitHub CheckRuns and StatusContexts.
+pub struct ChecksSummary {
+    pub state: str
+    pub total: u64
+    pub failed: u64
+    pub pending: u64
+}
+
+priv fn flag_val(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+/// Percent-encodes Git branch/ref segments safely for REST API URL paths.
+pub fn encode_ref_path(ref_name: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(ref_name) {
+        let safe = ssn.lib.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.'
+        if safe {
+            out.push_byte(b & 127)
+        } else {
+            let hb = std.bytes.of_str("0123456789ABCDEF")
+            out.push("%")
+            out.push_byte(hb[((b >> 4) & 0x0F).to_u64()] & 127)
+            out.push_byte(hb[(b & 0x0F).to_u64()] & 127)
+        }
+    }
+    out
+}
+
+/// Classifies status strings (`success`, `neutral`, `skipped`, `pending`, `failure`, `error`) into a summary.
+pub fn classify_checks(statuses: [str]) -> ChecksSummary {
+    let total = statuses.len
+    let failed: u64 = 0
+    let pending: u64 = 0
+    for s in statuses {
+        let low = ssn.lib.text.lower(s.trim())
+        if low == "failure" || low == "error" || low == "cancelled" || low == "timed_out" || low == "action_required" {
+            failed += 1
+        } else if low == "pending" || low == "queued" || low == "in_progress" || low == "expected" || low.is_empty() {
+            pending += 1
+        }
+    }
+    let state = if failed > 0 { "fail" } else if pending > 0 { "pending" } else { "pass" }
+    ChecksSummary { state, total, failed, pending }
+}
+
+/// Verifies a PR description includes reversibility (`One-Way` or `Two-Way Door`) and verification evidence.
+pub fn validate_pr_body(body: str) -> Vec<str> {
+    let errs: Vec<str> = []
+    let low = ssn.lib.text.lower(body)
+    if !low.contains("one-way") && !low.contains("two-way") {
+        errs.push("PR body must declare reversibility: One-Way Door or Two-Way Door")
+    }
+    if !low.contains("verif") && !low.contains("test") {
+        errs.push("PR body must include verification command results")
+    }
+    if body.trim().len() < 40 {
+        errs.push("PR body is too short (< 40 characters)")
+    }
+    errs
+}
+
+/// CLI entrypoint: `blood run ssn.ship.pr_merge.main -- [--dry-run] [--branch REF] [--body-file FILE] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        std.sys.Stdio.write_out("Usage: blood run ssn.ship.pr_merge.main -- [--dry-run] [--branch REF] [--body-file FILE] [--json]\n")?
+        return 0
+    }
+    let branch = flag_val(args, "--branch") ?? "HEAD"
+    let encoded = encode_ref_path(branch)
+    let checks_csv = flag_val(args, "--checks") ?? ""
+    let chk_state = if checks_csv.is_empty() { "empty" } else { classify_checks(ssn.lib.text.split_csv(checks_csv)).state }
+    let body_errs: Vec<str> = []
+    if flag_val(args, "--body-file") is .Some(bf) {
+        if ssn.lib.fs.read_text_safe(bf) is .Some(txt) {
+            body_errs = validate_pr_body(txt)
+        } else {
+            body_errs.push("Cannot read PR body file: ${bf}")
+        }
+    }
+    let ok = body_errs.len() == 0 && chk_state != "fail"
+    if has_flag(args, "--json") {
+        let ea = "["
+        for i in 0..body_errs.len() { if i > 0 { ea.push(",") }; ea.push(ssn.lib.text.json_quote(body_errs[i])) }
+        ea.push("]")
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"branch\":${ssn.lib.text.json_quote(branch)},\"encodedRef\":${ssn.lib.text.json_quote(encoded)},\"checksState\":${ssn.lib.text.json_quote(chk_state)},\"dryRun\":${if has_flag(args, "--dry-run") { "true" } else { "false" }},\"errors\":${ea}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    for e in body_errs { std.sys.Stdio.eprintln("ERROR: ${e}") }
+    std.sys.Stdio.write_out("PR merge preflight: ref=${encoded}, checks=${chk_state}, ok=${if ok { "true" } else { "false" }}.\n")?
+    if ok { 0 } else { 1 }
+}

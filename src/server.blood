@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site.server
+
+priv fn ext_lower(path: str) -> str {
+    let low = std.text.ascii_lower_str(path)
+    let dot: Option<u64> = .None
+    let bs: [u8] = low
+    for i in 0..bs.len() {
+        if bs[i] == '.' { dot = .Some(i) }
+        else if bs[i] == '/' || bs[i] == '\\' { dot = .None }
+    }
+    match dot {
+        .Some(idx) => low[idx..low.len()].clone(),
+        .None => "",
+    }
+}
+
+/// Maps static asset file extensions to accurate MIME types.
+pub fn mime_type_for(file_path: str) -> str {
+    let ext = ext_lower(file_path)
+    if ext == ".html" { "text/html; charset=utf-8" }
+    else if ext == ".css" { "text/css; charset=utf-8" }
+    else if ext == ".wasm" { "application/wasm" }
+    else if ext == ".svg" { "image/svg+xml" }
+    else if ext == ".png" { "image/png" }
+    else if ext == ".webp" { "image/webp" }
+    else if ext == ".avif" { "image/avif" }
+    else if ext == ".jpg" || ext == ".jpeg" { "image/jpeg" }
+    else if ext == ".ico" { "image/x-icon" }
+    else if ext == ".woff2" { "font/woff2" }
+    else if ext == ".woff" { "font/woff" }
+    else if ext == ".json" { "application/json; charset=utf-8" }
+    else if ext == ".xml" { "application/xml; charset=utf-8" }
+    else if ext == ".txt" { "text/plain; charset=utf-8" }
+    else { "application/octet-stream" }
+}
+
+priv fn strip_query_frag(url_path: str) -> str {
+    let p1 = match try url_path.find("?") { .Ok(i) => url_path[0..i].clone(), .Err(_) => url_path.clone() }
+    match try p1.find("#") { .Ok(i) => p1[0..i].clone(), .Err(_) => p1 }
+}
+
+/// Checks if a URL path targets hidden dotfiles (except `.well-known`) or `_headers`.
+pub fn is_blocked_path(raw_path: str) -> bool {
+    let clean = strip_query_frag(raw_path)
+    if clean.contains("..") || clean.contains("\\") || clean == "/_headers" { return true }
+    if clean.starts_with("/.") && !clean.starts_with("/.well-known/") { return true }
+    if clean.contains("/.") && !clean.contains("/.well-known/") { return true }
+    false
+}
+
+/// Resolves clean URLs inside `dist_dir`, returning `.None` for traversal or missing files.
+pub fn resolve_dist_file(dist_dir: str, url_path: str) -> Option<str> needs { std.sys.Fs } {
+    if is_blocked_path(url_path) { return .None }
+    let clean = strip_query_frag(url_path)
+    let start: u64 = 0u64
+    while start < clean.len() && clean.byte(start) == '/' { start += 1u64 }
+    let rel = if start == 0u64 { clean } else { clean[start..clean.len()].clone() }
+    let candidates = Vec.new<str>()
+    if rel.is_empty() {
+        candidates.push(std.path.join(dist_dir, "index.html"))
+    } else {
+        candidates.push(std.path.join(dist_dir, rel))
+        candidates.push(std.path.join(dist_dir, "$rel.html"))
+        candidates.push(std.path.join(dist_dir, "$rel/index.html"))
+    }
+    for c in candidates {
+        if (try std.sys.Fs.lstat(c)) is .Ok(st) {
+            if st.kind is .File { return .Some(c.clone()) }
+        }
+    }
+    .None
+}
+
+priv fn parse_request_line(req_text: str) -> (str, str) {
+    let lines = req_text.lines()
+    if lines.is_empty() { return ("GET", "/") }
+    let parts = lines[0].split(" ")
+    let method = if parts.len() >= 1u64 { parts[0].clone() } else { "GET" }
+    let path = if parts.len() >= 2u64 { parts[1].clone() } else { "/" }
+    (method, path)
+}
+
+priv fn is_immutable_path(url_path: str) -> bool {
+    let clean = strip_query_frag(url_path)
+    clean.starts_with("/_blood/") || clean.starts_with("/fonts/")
+}
+
+priv fn write_response(fd: std.os.Fd, status: str, content_type: str, immutable: bool, send_body: bool, body: [u8]) needs { std.sys.Net } {
+    let cache = if immutable { "Cache-Control: public, max-age=31536000, immutable\r\n" } else { "" }
+    let head = "HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\n${cache}X-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: camera=(), microphone=(), geolocation=()\r\nContent-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'\r\nConnection: close\r\n\r\n"
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(head))
+    if send_body && body.len() > 0u64 {
+        let _ = try std.sys.Net.send(fd, body)
+    }
+}
+
+priv fn parse_ipv4(raw: str) -> std.sys.SocketAddr {
+    let t = raw.trim()
+    if t == "0.0.0.0" {
+        return std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, 0u16)
+    }
+    std.sys.SocketAddr.localhost(0u16)
+}
+
+priv fn make_bind_addr(host: str, port: u16) -> std.sys.SocketAddr {
+    let base = parse_ipv4(host)
+    if host.trim() == "0.0.0.0" {
+        let _ = base
+        std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, port)
+    } else {
+        std.sys.SocketAddr.localhost(port)
+    }
+}
+
+priv fn run_healthcheck(raw_url: str) -> u8 needs { std.sys.Net, std.sys.Stdio } {
+    let no_scheme = if raw_url.starts_with("http://") { raw_url[7..raw_url.len()].clone() } else { raw_url.clone() }
+    let slash = match try no_scheme.find("/") { .Ok(i) => i, .Err(_) => no_scheme.len() }
+    let host_port = no_scheme[0..slash].clone()
+    let path = if slash < no_scheme.len() { no_scheme[slash..no_scheme.len()].clone() } else { "/healthz" }
+    let port: u16 = match try host_port.find(":") {
+        .Ok(ci) => {
+            let parsed: Option<u64> = try std.num.parse_u64(host_port[(ci + 1)..host_port.len()].clone())
+            match parsed { .Some(p) => p.to_u16(), .None => 8080u16 }
+        }
+        .Err(_) => 8080u16,
+    }
+    let addr = std.sys.SocketAddr.localhost(port)
+    let fd_res = try std.sys.Net.connect(addr, .None)
+    let .Ok(fd) = fd_res else { return 1u8 }
+    let req = "GET $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n\r\n"
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(req))
+    let buf = std.bytes.Bytes.new()
+    let _: Option<u64> = try std.sys.Net.recv_upto(fd, mut buf, 4096u64)
+    std.sys.Net.close_quiet(move fd)
+    let txt = buf.to_str() ?? ""
+    if txt.starts_with("HTTP/1.1 200") || txt.starts_with("HTTP/1.0 200") { 0u8 } else { 1u8 }
+}
+
+priv fn flag_val(args: [str], name: str, fallback: str) -> str {
+    let prefix = "$name="
+    let i: u64 = 0u64
+    while i < args.len {
+        if args[i] == name && i + 1u64 < args.len { return args[i + 1u64].clone() }
+        if args[i].starts_with(prefix) { return args[i][prefix.len()..args[i].len()].clone() }
+        i += 1u64
+    }
+    fallback.clone()
+}
+
+priv fn has_flag(args: [str], name: str) -> bool {
+    for a in args { if a == name { return true } }
+    false
+}
+
+/// Pure-Blood HTTP/1.1 static server entrypoint (`site.server.main`).
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if has_flag(args, "--healthcheck") {
+            let url = flag_val(args, "--healthcheck", "http://127.0.0.1:8080/healthz")
+            return run_healthcheck(url)
+        }
+        let dist_dir = flag_val(args, "--dir", "dist")
+        let host = flag_val(args, "--host", "127.0.0.1")
+        let port_str = flag_val(args, "--port", "4321")
+        let port_opt: Option<u64> = try std.num.parse_u64(port_str)
+        let port: u16 = match port_opt { .Some(p) => p.to_u16(), .None => 4321u16 }
+        let port_file = flag_val(args, "--port-file", "")
+        let allow_shutdown = has_flag(args, "--allow-shutdown")
+
+        let opts = std.sys.ListenOptions { reuse_addr: true, reuse_port: false, backlog: 64i32, v6_only: .None }
+        let listener = try {
+            std.sys.Net.listen(make_bind_addr(host, port), opts)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("ERROR: failed to bind $host:$port")
+                return 1u8
+            }
+        }
+        let bound_port = match try std.sys.Net.local_port(listener) { .Ok(p) => p, .Err(_) => port }
+        if !port_file.is_empty() {
+            let _ = try std.sys.write_text(port_file, "$bound_port\n")
+        }
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("PORT:$bound_port\n"))
+        let buf = std.bytes.Bytes.new()
+        loop {
+            let conn_res: Option<std.os.Fd> = try std.sys.Net.accept(listener)
+            let .Some(conn) = conn_res else { break () }
+            buf.clear()
+            let _: Option<u64> = try std.sys.Net.recv_upto(conn, mut buf, 16384u64)
+            let req_text = buf.to_str() ?? ""
+            let (method, req_path) = parse_request_line(req_text)
+            let send_body = method != "HEAD"
+            let clean = strip_query_frag(req_path)
+            if allow_shutdown && clean == "/__ssn_shutdown" {
+                write_response(conn, "200 OK", "text/plain; charset=utf-8", false, send_body, std.bytes.of_str("bye\n"))
+                std.sys.Net.close_quiet(move conn)
+                break ()
+            }
+            if clean == "/healthz" {
+                write_response(conn, "200 OK", "text/plain; charset=utf-8", false, send_body, std.bytes.of_str("ok\n"))
+                std.sys.Net.close_quiet(move conn)
+                continue
+            }
+            match resolve_dist_file(dist_dir, req_path) {
+                .Some(file_path) => {
+                    match try std.sys.Fs.read(file_path) {
+                        .Ok(data) => write_response(conn, "200 OK", mime_type_for(file_path), is_immutable_path(req_path), send_body, data),
+                        .Err(_) => write_response(conn, "500 Internal Server Error", "text/plain; charset=utf-8", false, send_body, std.bytes.of_str("Read Error")),
+                    }
+                }
+                .None => {
+                    let nf_path = std.path.join(dist_dir, "404.html")
+                    match try std.sys.Fs.read(nf_path) {
+                        .Ok(nf_data) => write_response(conn, "404 Not Found", "text/html; charset=utf-8", false, send_body, nf_data),
+                        .Err(_) => write_response(conn, "404 Not Found", "text/plain; charset=utf-8", false, send_body, std.bytes.of_str("Not Found")),
+                    }
+                }
+            }
+            std.sys.Net.close_quiet(move conn)
+        }
+        std.sys.Net.close_quiet(move listener)
+        0u8
+    }
+}

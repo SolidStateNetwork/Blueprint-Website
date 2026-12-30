@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+pub fn render_impressum_page(cfg: SiteConfig, css_href: str) -> str {
+    let l = cfg.legal.clone()
+    let mail = cfg.contactEmail.clone()
+    let body = std.bytes.Bytes.with_capacity(1024)
+    body.push_str("<article class=\"site-container-narrow site-legal\">\n")
+    body.push_str("  <h1>Impressum</h1>\n")
+    body.push_str("  <p class=\"site-card-text\">Vorlage gemäß &sect; 5 DDG. Bitte alle Platzhalter vor dem Go-Live mit den echten Kundendaten ersetzen.</p>\n")
+    body.push_str("  <section class=\"site-legal-list\">\n")
+    body.push_str("    <div><h2>Angaben gemäß &sect; 5 DDG</h2><p>${esc(l.companyName)}<br>${esc(l.street)}<br>${esc(l.postalCodeAndCity)}<br>${esc(l.country)}</p></div>\n")
+    body.push_str("    <div><h2>Vertreten durch</h2><p>${esc(l.representative)}</p></div>\n")
+    body.push_str("    <div><h2>Kontakt</h2><p>Telefon: ${esc(l.phone)}<br>E-Mail: <a href=\"${esc_attr(safe_url("mailto:$mail"))}\">${esc(mail)}</a></p></div>\n")
+    body.push_str("    <div><h2>Umsatzsteuer-ID</h2><p>Umsatzsteuer-Identifikationsnummer gemäß &sect; 27 a Umsatzsteuergesetz: ${esc(l.vatId)}</p></div>\n")
+    body.push_str("  </section>\n</article>\n")
+    let meta = PageMeta {
+        title: "Impressum",
+        description: "Angaben gemäß § 5 DDG.",
+        pathname: "/impressum",
+        css_href: css_href.clone(),
+        locale: cfg.locale.clone(),
+        noindex: true,
+    }
+    render_layout(cfg, meta, body.into_str_lossy())
+}

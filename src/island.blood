@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Freestanding interactive UI state model (compatible with `wasm32-unknown-unknown` islands).
+pub enum NavState {
+    Closed
+    Open
+}
+
+/// 2-click DSGVO external embed consent state.
+pub enum ConsentState {
+    Blocked
+    Granted
+}
+
+/// Pure transition: toggles mobile navigation disclosure state.
+pub fn toggle_nav(state: NavState) -> NavState {
+    match state {
+        .Closed => .Open,
+        .Open => .Closed,
+    }
+}
+
+/// Pure transition: closes navigation on Escape or link activation.
+pub fn close_nav() -> NavState {
+    .Closed
+}
+
+/// Pure transition: explicit user opt-in unlocks an external embed.
+pub fn grant_consent(state: ConsentState) -> ConsentState {
+    let _ = state
+    .Granted
+}
+
+/// Pure transition: returns whether a FAQ panel index is currently expanded.
+pub fn toggle_faq_index(open_idx: i64, clicked_idx: i64) -> i64 {
+    if open_idx == clicked_idx { -1 } else { clicked_idx }
+}
+
+/// Deterministic numeric ABI export suitable for freestanding `wasm32-unknown-unknown` builds.
+pub fn island_toggle_flag(current: i32) -> i32 {
+    if current == 0 { 1 } else { 0 }
+}
+
+/// Build-time self-check verifying all freestanding `wasm32` island transitions.
+pub fn island_state_selftest() -> bool {
+    (toggle_nav(.Closed) is .Open)
+        && (toggle_nav(.Open) is .Closed)
+        && (close_nav() is .Closed)
+        && (grant_consent(.Blocked) is .Granted)
+        && toggle_faq_index(-1, 0) == 0
+        && toggle_faq_index(0, 0) == -1
+        && island_toggle_flag(0) == 1
+}

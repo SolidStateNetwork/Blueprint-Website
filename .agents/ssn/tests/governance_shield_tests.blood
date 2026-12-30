@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+test "shield_text detects synthetic bidi controls and secrets" {
+    let bidi = "safe "
+    bidi.push_char(std.text.Char(0x202Eu32))
+    bidi.push("text")
+    assert ssn.lib.shield_text.scan_unicode_safety(bidi).len() > 0
+
+    let gh_tok = "ghp_"
+    gh_tok.push("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    assert ssn.lib.shield_text.scan_secrets(gh_tok).len() > 0
+
+    let clean = "pub fn add(a: u64, b: u64) -> u64 { a + b }"
+    assert ssn.lib.shield_text.scan_secrets(clean).len() == 0
+    assert ssn.lib.shield_text.scan_unicode_safety(clean).len() == 0
+}
+
+test "shield_text rejects Blood block comments and unsafe keyword" {
+    let blk = "/"
+    blk.push("* hidden *")
+    blk.push("/")
+    let r1 = ssn.lib.shield_text.scan_text_hygiene(blk, false, true, true, 300)
+    assert r1.errors.len() > 0
+
+    let uns = "un"
+    uns.push("safe { let x = 1 }")
+    let r2 = ssn.lib.shield_text.scan_text_hygiene(uns, false, true, true, 300)
+    assert r2.errors.len() > 0
+}
+
+test "parsers reject duplicate JSON keys and malformed YAML frontmatter" {
+    let dup = "{\"a\":1,\"a\":2}"
+    assert ssn.lib.parsers.check_json_no_duplicates(dup, "test.json") is .Err(_)
+
+    let ok_json = "{\"a\":1,\"b\":{\"c\":2}}"
+    assert ssn.lib.parsers.check_json_no_duplicates(ok_json, "ok.json") is .Ok(_)
+
+    let fm_ok = ssn.lib.parsers.parse_frontmatter_strict("---\nname: ssn-blood\ndescription: \"Blood 0.0.28\"\n---\nBody")
+    assert fm_ok.ok
+    assert (fm_ok.get("name") ?? "") == "ssn-blood"
+
+    let fm_dup = ssn.lib.parsers.parse_frontmatter_strict("---\nname: a\nname: b\n---\nBody")
+    assert !fm_dup.ok
+}
+
+test "shield_config enforces MIT sovereignty, 100% Blood purity, and OpenCode ban" {
+    provide { std.sys.Host } {
+        let sov = ssn.lib.shield_config.audit_sovereignty(".")
+        assert sov.errors.len() == 0
+        let wf = ssn.lib.shield_config.audit_github_workflows(".")
+        assert wf.errors.len() == 0
+        let hooks = ssn.lib.shield_config.audit_hooks_config(".")
+        assert hooks.errors.len() == 0
+    }
+}

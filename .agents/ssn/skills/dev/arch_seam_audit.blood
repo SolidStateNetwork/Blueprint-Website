@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.dev.arch_seam_audit
+
+/// Layer dependency rule parsed from `.ai/02-blackbox-rules.md`.
+pub struct LayerRule {
+    pub layer: str
+    pub allowed_targets: Vec<str>
+}
+
+/// Metrics and findings produced by Blood namespace seam auditing.
+pub struct SeamReport {
+    pub ok: bool
+    pub files_scanned: u64
+    pub namespaces: Vec<str>
+    pub pub_items: u64
+    pub priv_items: u64
+    pub cycles: Vec<str>
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+}
+
+priv struct NsNode {
+    ns: str
+    files: Vec<str>
+    deps: Vec<str>
+    pub_count: u64
+    priv_count: u64
+}
+
+priv fn parse_namespace_line(content: str) -> str {
+    for line in ssn.lib.text.split_lines(content) {
+        let t = line.trim()
+        if t.starts_with("namespace ") {
+            let rest = t[10..t.len()].trim()
+            return rest.clone()
+        }
+    }
+    ""
+}
+
+priv fn count_visibility(content: str) -> (u64, u64) {
+    let pubs: u64 = 0
+    let privs: u64 = 0
+    for line in ssn.lib.text.split_lines(content) {
+        let t = line.trim()
+        if t.starts_with("pub fn ") || t.starts_with("pub struct ") || t.starts_with("pub linear struct ") || t.starts_with("pub enum ") || t.starts_with("pub const ") || t.starts_with("pub trait ") {
+            pubs += 1
+        } else if t.starts_with("priv fn ") || t.starts_with("priv struct ") || t.starts_with("priv enum ") || t.starts_with("priv const ") {
+            privs += 1
+        }
+    }
+    (pubs, privs)
+}
+
+priv fn find_ns_idx(nodes: [NsNode], ns: str) -> Option<u64> {
+    for i in 0..nodes.len {
+        if nodes[i].ns == ns { return .Some(i) }
+    }
+    .None
+}
+
+priv fn collect_refs(content: str, own_ns: str, all_ns: [str], mut out: Vec<str>) {
+    for cand in all_ns {
+        if cand == own_ns || cand.is_empty() { continue }
+        let needle = "${cand}."
+        if content.contains(needle) && !ssn.lib.text.vec_contains(out, cand) {
+            out.push(cand.clone())
+        }
+    }
+}
+
+priv fn tarjan_dfs(u: u64, nodes: [NsNode], mut index: u64, mut indices: Vec<i64>, mut low: Vec<i64>, mut stack: Vec<u64>, mut on_stack: Vec<bool>, mut cycles: Vec<str>) {
+    indices[u] = index.to_i64()
+    low[u] = index.to_i64()
+    index += 1
+    stack.push(u)
+    on_stack[u] = true
+    for dep in nodes[u].deps {
+        let .Some(v) = find_ns_idx(nodes, dep) else { continue }
+        if indices[v] == -1 {
+            tarjan_dfs(v, nodes, mut index, mut indices, mut low, mut stack, mut on_stack, mut cycles)
+            if low[v] < low[u] { low[u] = low[v] }
+        } else if on_stack[v] {
+            if indices[v] < low[u] { low[u] = indices[v] }
+        }
+    }
+    if low[u] == indices[u] {
+        let comp: Vec<str> = []
+        while stack.len() > 0 {
+            let w = stack.pop() ?? 0
+            on_stack[w] = false
+            comp.push(nodes[w].ns.clone())
+            if w == u { break }
+        }
+        if comp.len() > 1 {
+            cycles.push(std.text.join(comp, " <-> "))
+        }
+    }
+}
+
+/// Parses `## Layer & Entrypoint Rules` table rows from `.ai/02-blackbox-rules.md`.
+pub fn parse_layer_rules(root: str) -> Vec<LayerRule> needs { std.sys.Fs } {
+    let out: Vec<LayerRule> = []
+    let .Some(raw) = ssn.lib.fs.read_text_safe(std.path.join(root, ".ai/02-blackbox-rules.md")) else { return out }
+    let in_section = false
+    for line in ssn.lib.text.split_lines(raw) {
+        let t = line.trim()
+        if t.starts_with("## ") {
+            in_section = ssn.lib.text.contains_ci(t, "layer & entrypoint rules")
+            continue
+        }
+        if !in_section || !t.starts_with("|") { continue }
+        let parts = t.split("|")
+        if parts.len() < 3 { continue }
+        let layer = parts[1].trim().replace("`", "")
+        let target_raw = parts[2].trim().replace("`", "")
+        if layer.is_empty() || layer.starts_with(":") || layer.starts_with("-") || ssn.lib.text.lower(layer) == "layer" { continue }
+        let allowed = ssn.lib.text.split_csv(target_raw)
+        out.push(LayerRule { layer, allowed_targets: allowed })
+    }
+    out
+}
+
+/// Runs Blood-native namespace, visibility, shallow-wrapper, cycle, and layer seam auditing.
+pub fn audit_seams(root: str) -> SeamReport needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    let skip: [str; 2] = [".git", ".blood"]
+    ssn.lib.fs.walk_files(root, ssn.lib.fs.IGNORED_DIRS, mut files)
+    let ssn_dir = std.path.join(root, ".agents/ssn")
+    if ssn.lib.fs.is_dir(ssn_dir) {
+        let sf: Vec<str> = []
+        ssn.lib.fs.walk_files(ssn_dir, skip, mut sf)
+        for item in sf { files.push(".agents/ssn/${item}") }
+    }
+    let nodes: Vec<NsNode> = []
+    let contents: Vec<(str, str)> = []
+    let pub_total: u64 = 0
+    let priv_total: u64 = 0
+    let scanned: u64 = 0
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+
+    for rel in files {
+        if !rel.ends_with(".blood") || rel.ends_with("package.blood") || rel.ends_with("workspace.blood") { continue }
+        if rel.contains("/tests/") || rel.ends_with("_tests.blood") { continue }
+        let .Some(body) = ssn.lib.fs.read_text_safe(std.path.join(root, rel)) else { continue }
+        scanned += 1
+        let ns = parse_namespace_line(body)
+        if ns.is_empty() {
+            warnings.push("${rel}: missing explicit namespace declaration")
+            continue
+        }
+        let (p, pr) = count_visibility(body)
+        pub_total += p
+        priv_total += pr
+        contents.push((ns.clone(), body))
+        if find_ns_idx(nodes, ns) is .Some(idx) {
+            nodes[idx].files.push(rel.clone())
+            nodes[idx].pub_count += p
+            nodes[idx].priv_count += pr
+        } else {
+            nodes.push(NsNode { ns, files: [rel.clone()], deps: [], pub_count: p, priv_count: pr })
+        }
+    }
+
+    let all_ns: Vec<str> = []
+    for n in nodes { all_ns.push(n.ns.clone()) }
+    for (ns, body) in contents {
+        let .Some(idx) = find_ns_idx(nodes, ns) else { continue }
+        let dlist = nodes[idx].deps.clone()
+        collect_refs(body, ns, all_ns, mut dlist)
+        nodes[idx].deps = dlist
+    }
+
+    let indices: Vec<i64> = []
+    let low: Vec<i64> = []
+    let on_stack: Vec<bool> = []
+    for _ in 0..nodes.len() { indices.push(-1); low.push(-1); on_stack.push(false) }
+    let stack: Vec<u64> = []
+    let cycles: Vec<str> = []
+    let next_idx: u64 = 0
+    for i in 0..nodes.len() {
+        if indices[i] == -1 {
+            tarjan_dfs(i, nodes, mut next_idx, mut indices, mut low, mut stack, mut on_stack, mut cycles)
+        }
+    }
+    for n in nodes {
+        if n.ns.contains(".internal") || n.ns.contains(".private") {
+            errors.push("Forbidden internal/private namespace leaked: ${n.ns}")
+        }
+    }
+    let rules = parse_layer_rules(root)
+    for r in rules {
+        for n in nodes {
+            if !n.ns.starts_with(r.layer) { continue }
+            for dep in n.deps {
+                let allowed = false
+                for a in r.allowed_targets {
+                    if a == "*" || dep.starts_with(a) { allowed = true; break }
+                }
+                if !allowed { errors.push("Layer violation: ${n.ns} -> ${dep} (disallowed by ${r.layer})") }
+            }
+        }
+    }
+    SeamReport { ok: errors.len() == 0, files_scanned: scanned, namespaces: all_ns, pub_items: pub_total, priv_items: priv_total, cycles, errors, warnings }
+}
+
+/// CLI entrypoint: `blood run ssn.dev.arch_seam_audit.main -- [--root DIR] [--strict] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = ssn.dev.repo_map.flag_val_dev(args, "--root") ?? "."
+    let strict = ssn.dev.repo_map.has_flag_dev(args, "--strict")
+    let rep = audit_seams(root)
+    let ok = rep.ok && (!strict || (rep.cycles.len() == 0 && rep.warnings.len() == 0))
+    if ssn.dev.repo_map.has_flag_dev(args, "--json") {
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"filesScanned\":${ssn.lib.text.u64_str(rep.files_scanned)},\"namespaces\":${ssn.dev.repo_map.json_str_arr(rep.namespaces)},\"pubItems\":${ssn.lib.text.u64_str(rep.pub_items)},\"privItems\":${ssn.lib.text.u64_str(rep.priv_items)},\"cycles\":${ssn.dev.repo_map.json_str_arr(rep.cycles)},\"errors\":${ssn.dev.repo_map.json_str_arr(rep.errors)},\"warnings\":${ssn.dev.repo_map.json_str_arr(rep.warnings)}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    for e in rep.errors { std.sys.Stdio.eprintln("ERROR: ${e}") }
+    for c in rep.cycles { std.sys.Stdio.eprintln("CYCLE: ${c}") }
+    for w in rep.warnings { std.sys.Stdio.eprintln("WARN: ${w}") }
+    std.sys.Stdio.write_out("Seam audit: ${ssn.lib.text.u64_str(rep.files_scanned)} .blood file(s), ${ssn.lib.text.u64_str(rep.namespaces.len())} namespace(s), ${ssn.lib.text.u64_str(rep.pub_items)} pub / ${ssn.lib.text.u64_str(rep.priv_items)} priv, ${ssn.lib.text.u64_str(rep.cycles.len())} cycle(s), ${ssn.lib.text.u64_str(rep.errors.len())} error(s).\n")?
+    if ok { 0 } else { 1 }
+}

@@ -1,0 +1,11 @@
+.git
+.github
+target
+dist
+test-results
+.blood
+.blood-store
+.env
+.env.*
+*.key
+*.pem

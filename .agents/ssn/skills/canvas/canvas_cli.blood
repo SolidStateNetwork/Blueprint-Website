@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.canvas
+
+priv fn flag_val(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+/// CLI entrypoint: `blood run ssn.canvas.main -- [--diagram SPEC_FILE | --validate FILE] [--out FILE] [--title TXT] [--dry-run] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        std.sys.Stdio.write_out("Usage: blood run ssn.canvas.main -- [--diagram SPEC | --validate FILE] [--out FILE] [--title TXT] [--dry-run] [--json]\n")?
+        return 0
+    }
+    let dry_run = has_flag(args, "--dry-run")
+    let as_json = has_flag(args, "--json")
+    if flag_val(args, "--check-host") is .Some(host_hdr) {
+        let ok = is_valid_loopback_host_header(host_hdr)
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"host\":${ssn.lib.text.json_quote(host_hdr)}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    if flag_val(args, "--validate") is .Some(vf) {
+        let .Some(body) = ssn.lib.fs.read_text_safe(vf) else {
+            std.sys.Stdio.eprintln("Cannot read file: ${vf}")
+            return 1
+        }
+        let errs = check_diagram_safety(body)
+        if body.len() > MAX_SVG_BYTES && vf.ends_with(".svg") { errs.push("SVG exceeds 35 KiB budget") }
+        let ok = errs.len() == 0
+        if as_json {
+            let ea = "["
+            for i in 0..errs.len() { if i > 0 { ea.push(",") }; ea.push(ssn.lib.text.json_quote(errs[i])) }
+            ea.push("]")
+            std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"errors\":${ea}}\n")?
+        } else {
+            for e in errs { std.sys.Stdio.eprintln("ERROR: ${e}") }
+            std.sys.Stdio.write_out("Canvas validate: ok=${if ok { "true" } else { "false" }}\n")?
+        }
+        return if ok { 0 } else { 1 }
+    }
+    let spec = if flag_val(args, "--diagram") is .Some(sf) {
+        ssn.lib.fs.read_text_safe(sf) ?? ""
+    } else {
+        "node|in|Input|core\nnode|eng|Blood Engine|delta\nedge|in|eng|verified"
+    }
+    let svg = match compile_svg_diagram(spec) {
+        .Ok(s) => s
+        .Err(m) => { std.sys.Stdio.eprintln("ERROR: ${m}"); return 1 }
+    }
+    let out_opt = flag_val(args, "--out")
+    let title = flag_val(args, "--title") ?? "Architecture Review Canvas"
+    if out_opt is .Some(out_path) {
+        if !dry_run {
+            let payload = if out_path.ends_with(".html") { wrap_canvas_html(title, svg) } else { svg.clone() }
+            ssn.lib.fs.write_text_parents(out_path, payload)?
+        }
+        std.sys.Stdio.write_out("{\"ok\":true,\"out\":${ssn.lib.text.json_quote(out_path)},\"svgBytes\":${ssn.lib.text.u64_str(svg.len())}}\n")?
+        return 0
+    }
+    std.sys.Stdio.write_out("${svg}\n")?
+    0
+}

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.dev.repo_map
+
+priv const KEY_FILES: [str; 13] = [
+    "workspace.blood", "blood-lint.json", ".agents/ssn/package.blood", "package.lock",
+    "AGENTS.md", "CLAUDE.md", "GEMINI.md", "README.md",
+    "DESIGN.md", "UX.md", ".mcp.json", ".agents/hooks.json", ".github/copilot-instructions.md",
+]
+
+/// Repository topology summary for fast orientation.
+pub struct RepoMap {
+    pub root: str
+    pub total_files: u64
+    pub blood_files: u64
+    pub manifests: Vec<str>
+    pub skills: Vec<str>
+    pub agents: Vec<str>
+    pub workflows: Vec<str>
+}
+
+pub fn has_flag_dev(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+pub fn flag_val_dev(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+/// Scans `root` for Pure-Blood manifests, workflows, skills, agents, and file totals.
+pub fn build_repo_map(root: str) -> RepoMap needs { std.sys.Fs } {
+    let manifests: Vec<str> = []
+    for k in KEY_FILES {
+        if ssn.lib.fs.path_exists(std.path.join(root, k)) { manifests.push(k.clone()) }
+    }
+    let files: Vec<str> = []
+    ssn.lib.fs.walk_files(root, ssn.lib.fs.IGNORED_DIRS, mut files)
+    let inner: [str; 2] = [".git", ".blood"]
+    let subs: [str; 3] = [".agents/ssn", ".agents/skills", ".agents/agents"]
+    for sub in subs {
+        let p = std.path.join(root, sub)
+        if !ssn.lib.fs.is_dir(p) { continue }
+        let sf: Vec<str> = []
+        ssn.lib.fs.walk_files(p, inner, mut sf)
+        for item in sf { files.push("${sub}/${item}") }
+    }
+    let blood_files: u64 = 0
+    let workflows: Vec<str> = []
+    for f in files {
+        if f.ends_with(".blood") { blood_files += 1 }
+        if f.starts_with(".github/workflows/") && (f.ends_with(".yml") || f.ends_with(".yaml")) {
+            workflows.push(f.clone())
+        }
+    }
+    let skills: Vec<str> = []
+    let sk_dir = std.path.join(root, ".agents/skills")
+    if ssn.lib.fs.is_dir(sk_dir) {
+        let ents: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(sk_dir)? } catch { std.sys.IoError { .. } => [] }
+        for e in ents {
+            if ssn.lib.fs.path_exists(std.path.join(sk_dir, "${e.name}/SKILL.md")) { skills.push(e.name.clone()) }
+        }
+    }
+    let agents: Vec<str> = []
+    let ag_dir = std.path.join(root, ".agents/agents")
+    if ssn.lib.fs.is_dir(ag_dir) {
+        let ents: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(ag_dir)? } catch { std.sys.IoError { .. } => [] }
+        for e in ents {
+            if e.name.ends_with(".md") { agents.push(e.name[0..(e.name.len() - 3)].clone()) }
+        }
+    }
+    RepoMap { root: root.clone(), total_files: files.len(), blood_files, manifests, skills, agents, workflows }
+}
+
+pub fn json_str_arr(xs: [str]) -> str {
+    let out = "["
+    for i in 0..xs.len {
+        if i > 0 { out.push(",") }
+        out.push(ssn.lib.text.json_quote(xs[i]))
+    }
+    out.push("]")
+    out
+}
+
+/// CLI entrypoint: `blood run ssn.dev.repo_map.main -- [--root DIR] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = flag_val_dev(args, "--root") ?? "."
+    let m = build_repo_map(root)
+    if has_flag_dev(args, "--json") {
+        std.sys.Stdio.write_out("{\"root\":${ssn.lib.text.json_quote(m.root)},\"totalFiles\":${ssn.lib.text.u64_str(m.total_files)},\"bloodFiles\":${ssn.lib.text.u64_str(m.blood_files)},\"manifests\":${json_str_arr(m.manifests)},\"skills\":${json_str_arr(m.skills)},\"agents\":${json_str_arr(m.agents)},\"workflows\":${json_str_arr(m.workflows)}}\n")?
+        return 0
+    }
+    std.sys.Stdio.write_out("# Repo Map (${m.root})\n")?
+    std.sys.Stdio.write_out("- Files scanned: ${ssn.lib.text.u64_str(m.total_files)} (${ssn.lib.text.u64_str(m.blood_files)} `.blood`)\n")?
+    std.sys.Stdio.write_out("- Manifests: ${std.text.join(m.manifests, ", ")}\n")?
+    std.sys.Stdio.write_out("- Skills (${ssn.lib.text.u64_str(m.skills.len())}): ${std.text.join(m.skills, ", ")}\n")?
+    std.sys.Stdio.write_out("- Agents (${ssn.lib.text.u64_str(m.agents.len())}): ${std.text.join(m.agents, ", ")}\n")?
+    std.sys.Stdio.write_out("- Workflows: ${std.text.join(m.workflows, ", ")}\n")?
+    0
+}

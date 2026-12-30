@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Semantic `--site-*` palette values for one surface polarity (Light or Dark).
+pub struct PaletteTokens {
+    pub bg: str
+    pub surface: str
+    pub surface_muted: str
+    pub ink: str
+    pub ink_muted: str
+    pub border: str
+    pub accent: str
+    pub accent_ink: str
+    pub accent_soft: str
+    pub success: str
+    pub warning: str
+    pub danger: str
+    pub overlay: str
+    pub focus: str
+}
+
+/// Canonical `--site-*` CSS custom property reference constants (zero raw colors in consumers).
+pub const TOK_BG: str = "var(--site-bg)"
+pub const TOK_SURFACE: str = "var(--site-surface)"
+pub const TOK_SURFACE_MUTED: str = "var(--site-surface-muted)"
+pub const TOK_INK: str = "var(--site-ink)"
+pub const TOK_INK_MUTED: str = "var(--site-ink-muted)"
+pub const TOK_BORDER: str = "var(--site-border)"
+pub const TOK_ACCENT: str = "var(--site-accent)"
+pub const TOK_ACCENT_INK: str = "var(--site-accent-ink)"
+pub const TOK_ACCENT_SOFT: str = "var(--site-accent-soft)"
+pub const TOK_SUCCESS: str = "var(--site-success)"
+pub const TOK_WARNING: str = "var(--site-warning)"
+pub const TOK_DANGER: str = "var(--site-danger)"
+pub const TOK_OVERLAY: str = "var(--site-overlay)"
+pub const TOK_FOCUS: str = "var(--site-focus)"
+pub const TOK_RADIUS_SM: str = "var(--site-radius-sm)"
+pub const TOK_RADIUS_MD: str = "var(--site-radius-md)"
+pub const TOK_RADIUS_LG: str = "var(--site-radius-lg)"
+pub const TOK_TEXT_HERO: str = "var(--site-text-hero)"
+pub const TOK_TEXT_SECTION: str = "var(--site-text-section)"
+pub const TOK_FONT_SANS: str = "var(--site-font-sans)"
+pub const TOK_FONT_MONO: str = "var(--site-font-mono)"
+
+priv const RANGE_LATIN_EXT: str = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+priv const RANGE_LATIN: str = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+/// Light-polarity default palette matching `DESIGN.md` (WCAG 2.1 AA >= 4.5:1).
+pub fn light_palette() -> PaletteTokens {
+    PaletteTokens {
+        bg: "#fafafa",
+        surface: "#ffffff",
+        surface_muted: "#f2f2f0",
+        ink: "#121212",
+        ink_muted: "#52525b",
+        border: "#e4e4e7",
+        accent: "#0057d9",
+        accent_ink: "#ffffff",
+        accent_soft: "#eef5ff",
+        success: "#15803d",
+        warning: "#b45309",
+        danger: "#b91c1c",
+        overlay: "rgb(18 18 18 / 0.55)",
+        focus: "#0057d9",
+    }
+}
+
+/// Dark / inverted-surface palette matching `DESIGN.md` (WCAG 2.1 AA >= 4.5:1).
+pub fn dark_palette() -> PaletteTokens {
+    PaletteTokens {
+        bg: "#111113",
+        surface: "#18181b",
+        surface_muted: "#222226",
+        ink: "#f4f4f5",
+        ink_muted: "#a1a1aa",
+        border: "#2e2e34",
+        accent: "#60a5fa",
+        accent_ink: "#09090b",
+        accent_soft: "#172554",
+        success: "#4ade80",
+        warning: "#fbbf24",
+        danger: "#f87171",
+        overlay: "rgb(0 0 0 / 0.72)",
+        focus: "#60a5fa",
+    }
+}
+
+priv fn font_pair(family: str, weight: str, stem: str) -> Vec<FontFace> {
+    [
+        FontFace { family: family.clone(), style: "normal", display: "swap", weight: weight.clone(), src_url: "/fonts/$stem-latin-ext-$weight-normal.woff2", unicode_range: RANGE_LATIN_EXT },
+        FontFace { family: family.clone(), style: "normal", display: "swap", weight: weight.clone(), src_url: "/fonts/$stem-latin-$weight-normal.woff2", unicode_range: RANGE_LATIN },
+    ]
+}
+
+/// Self-hosted `.woff2` `@font-face` declarations (zero external Google Fonts CDN).
+pub fn self_hosted_fonts() -> Vec<FontFace> {
+    let out = Vec.new<FontFace>()
+    let inter_weights: [str; 4] = ["400", "500", "600", "700"]
+    for w in inter_weights {
+        for ff in font_pair("Inter", w, "inter") { out.push(ff.clone()) }
+    }
+    let mono_weights: [str; 2] = ["400", "500"]
+    for w in mono_weights {
+        for ff in font_pair("JetBrains Mono", w, "jetbrains-mono") { out.push(ff.clone()) }
+    }
+    out
+}
+
+priv fn palette_decls(p: PaletteTokens) -> Vec<CssDecl> {
+    [
+        decl("--site-bg", p.bg),
+        decl("--site-surface", p.surface),
+        decl("--site-surface-muted", p.surface_muted),
+        decl("--site-ink", p.ink),
+        decl("--site-ink-muted", p.ink_muted),
+        decl("--site-border", p.border),
+        decl("--site-accent", p.accent),
+        decl("--site-accent-ink", p.accent_ink),
+        decl("--site-accent-soft", p.accent_soft),
+        decl("--site-success", p.success),
+        decl("--site-warning", p.warning),
+        decl("--site-danger", p.danger),
+        decl("--site-overlay", p.overlay),
+        decl("--site-focus", p.focus),
+    ]
+}
+
+/// Emits `:root`, dark/inverted tokens, base `html`, and `:focus-visible` rules.
+pub fn token_rules() -> Vec<CssRule> {
+    let root_decls = palette_decls(light_palette())
+    root_decls.push(decl("--site-radius-sm", "0.375rem"))
+    root_decls.push(decl("--site-radius-md", "0.75rem"))
+    root_decls.push(decl("--site-radius-lg", "1.25rem"))
+    root_decls.push(decl("--site-text-hero", "clamp(2rem, 1.35rem + 2.8vw, 3.5rem)"))
+    root_decls.push(decl("--site-text-section", "clamp(1.5rem, 1.25rem + 1.1vw, 2.125rem)"))
+    root_decls.push(decl("--site-font-sans", "\"Inter\", system-ui, -apple-system, sans-serif"))
+    root_decls.push(decl("--site-font-mono", "\"JetBrains Mono\", ui-monospace, monospace"))
+
+    let dark_decls = palette_decls(dark_palette())
+    dark_decls.push(decl("background-color", TOK_BG))
+    dark_decls.push(decl("color", TOK_INK))
+
+    [
+        rule(":root", root_decls),
+        rule(".surface-invert, [data-theme=\"dark\"]", dark_decls),
+        rule("html", [
+            decl("background-color", TOK_BG),
+            decl("color", TOK_INK),
+            decl("font-family", TOK_FONT_SANS),
+            decl("scroll-behavior", "smooth"),
+        ]),
+        rule(":focus-visible", [
+            decl("outline", "2px solid var(--site-focus)"),
+            decl("outline-offset", "2px"),
+        ]),
+    ]
+}
+
+/// Global dark-mode, reduced-motion, and print-stylesheet media rules.
+pub fn token_medias() -> Vec<CssMedia> {
+    let dark_root = palette_decls(dark_palette())
+    dark_root.push(decl("background-color", TOK_BG))
+    dark_root.push(decl("color", TOK_INK))
+    [
+        media("(prefers-color-scheme: dark)", [
+            rule(":root:not([data-theme=\"light\"])", dark_root),
+        ]),
+        media("(prefers-reduced-motion: reduce)", [
+            rule("html", [decl("scroll-behavior", "auto")]),
+            rule("*, *::before, *::after", [
+                decl("animation-duration", "0.01ms !important"),
+                decl("animation-iteration-count", "1 !important"),
+                decl("transition-duration", "0.01ms !important"),
+            ]),
+            rule(".site-media-video-has-poster", [decl("display", "none")]),
+            rule(".site-media-poster", [decl("display", "block")]),
+        ]),
+        media("print", [
+            rule("header nav, details[data-mobile-nav], a[href=\"#main-content\"], details[data-consent-embed]", [
+                decl("display", "none !important"),
+            ]),
+            rule("html, body, section, article, footer", [
+                decl("background", "#ffffff !important"),
+                decl("color", "#000000 !important"),
+            ]),
+        ]),
+    ]
+}
+
+priv fn hex_digit(b: u8) -> i64 {
+    if b >= '0' && b <= '9' { (b - '0').to_i64() }
+    else if b >= 'a' && b <= 'f' { (b - 'a' + 10).to_i64() }
+    else if b >= 'A' && b <= 'F' { (b - 'A' + 10).to_i64() }
+    else { -1 }
+}
+
+priv fn linearize(ch: i64) -> f64 {
+    let c = (ch.to_f64()) / 255.0
+    if c <= 0.03928 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+priv fn parse_hex_lum(raw: str) -> Option<f64> {
+    let s = raw.trim()
+    if !s.starts_with("#") || s.len() != 7 { return .None }
+    let bs: [u8] = s
+    let r = hex_digit(bs[1]) * 16 + hex_digit(bs[2])
+    let g = hex_digit(bs[3]) * 16 + hex_digit(bs[4])
+    let b = hex_digit(bs[5]) * 16 + hex_digit(bs[6])
+    if r < 0 || g < 0 || b < 0 { return .None }
+    .Some(0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b))
+}
+
+/// Computes WCAG 2.1 contrast ratio between two `#RRGGBB` hex literals.
+pub fn token_contrast_ratio(fg_hex: str, bg_hex: str) -> f64 {
+    let .Some(l1) = parse_hex_lum(fg_hex) else { return 0.0 }
+    let .Some(l2) = parse_hex_lum(bg_hex) else { return 0.0 }
+    let hi = if l1 > l2 { l1 } else { l2 }
+    let lo = if l1 > l2 { l2 } else { l1 }
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Verifies at build time that both Light and Dark palettes satisfy WCAG 2.1 AA (>= 4.5:1).
+pub fn palettes_meet_wcag_aa() -> bool {
+    let l = light_palette()
+    let d = dark_palette()
+    token_contrast_ratio(l.ink, l.bg) >= 4.5
+        && token_contrast_ratio(l.ink_muted, l.bg) >= 4.5
+        && token_contrast_ratio(l.accent_ink, l.accent) >= 4.5
+        && token_contrast_ratio(l.accent, l.bg) >= 4.5
+        && token_contrast_ratio(d.ink, d.bg) >= 4.5
+        && token_contrast_ratio(d.ink_muted, d.bg) >= 4.5
+        && token_contrast_ratio(d.accent_ink, d.accent) >= 4.5
+        && token_contrast_ratio(d.accent, d.bg) >= 4.5
+}

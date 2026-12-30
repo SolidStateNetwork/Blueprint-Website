@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.hooks.pre_tool
+
+/// Normalized PreToolUse decision.
+pub struct HookDecision {
+    pub decision: str
+    pub reason: str
+}
+
+/// Formatted CLI output and exit code matching Claude vs Antigravity hook protocols.
+pub struct HookResponse {
+    pub exit_code: u8
+    pub stdout: str
+    pub stderr: str
+}
+
+/// Formats PreToolUse decisions: Antigravity ALWAYS exits 0 with JSON; Claude exits 2 on deny.
+pub fn format_pre_tool_response(res: HookDecision, harness: str) -> HookResponse {
+    let h = ssn.lib.text.lower(harness)
+    if h == "antigravity" {
+        let stdout = "{\"decision\":${ssn.lib.text.json_quote(res.decision)},\"reason\":${ssn.lib.text.json_quote(res.reason)}}\n"
+        return HookResponse { exit_code: 0, stdout, stderr: "" }
+    }
+    if res.decision == "deny" {
+        return HookResponse { exit_code: 2, stdout: "", stderr: "${res.reason}\n" }
+    }
+    HookResponse { exit_code: 0, stdout: "", stderr: "" }
+}
+
+priv fn is_protected_config(file_path: str) -> bool {
+    let base = ssn.lib.text.lower(ssn.lib.text.basename(file_path))
+    let names: [str; 8] = [
+        "blood-lint.json", "workspace.blood", "package.blood", "package.lock",
+        "hooks.json", "eslint.config.mjs", "tsconfig.json", "pyproject.toml",
+    ]
+    ssn.lib.text.vec_contains(names, base)
+}
+
+priv fn is_write_tool(tool_name: str) -> bool {
+    let t = ssn.lib.text.lower(tool_name)
+    t == "write" || t == "edit" || t == "multiedit" || t == "write_to_file" || t == "write_file" || t == "create_file" || t == "replace_file_content" || t == "multi_replace_file_content" || t == "edit_file"
+}
+
+priv fn is_shell_tool(tool_name: str) -> bool {
+    let t = ssn.lib.text.lower(tool_name)
+    t == "bash" || t == "shell" || t == "run_command"
+}
+
+/// Evaluates PreToolUse safety rules across config protection, git/shell guards, research mode, and pentest RoE.
+pub fn evaluate_pre_tool(tool_name: str, file_path: str, command: str, root: str, profile: str = "standard", mode: str = "build", role: str = "developer") -> HookDecision needs { std.sys.Fs } {
+    if is_write_tool(tool_name) {
+        if ssn.lib.text.lower(mode) == "research" {
+            return HookDecision { decision: "deny", reason: "Writes are blocked in SSN_MODE=research." }
+        }
+        let norm = ssn.lib.text.to_posix(file_path)
+        if ssn.lib.text.lower(role) == "pentest" && norm.ends_with(".ai/06-roe-scope.md") {
+            return HookDecision { decision: "deny", reason: "RoE scope (.ai/06-roe-scope.md) is immutable in pentest role." }
+        }
+        if is_protected_config(norm) && ssn.lib.fs.path_exists(std.path.join(root, norm)) {
+            return HookDecision { decision: "deny", reason: "Modifying existing protected config (${norm}) is blocked by SSN PreToolUse guard." }
+        }
+        if ssn.lib.text.lower(profile) == "strict" {
+            let dp = ssn.lib.fs.load_dev_profile(root)
+            if ssn.lib.text.matches_any(norm, dp.high_risk) {
+                return HookDecision { decision: "deny", reason: "High-risk file (${norm}) blocked under SSN_HOOK_PROFILE=strict." }
+            }
+        }
+        return HookDecision { decision: "allow", reason: "" }
+    }
+    if is_shell_tool(tool_name) {
+        let low = ssn.lib.text.lower(command)
+        if low.contains("--no-verify") { return HookDecision { decision: "deny", reason: "Blocked --no-verify git hook bypass." } }
+        if low.contains("core.hookspath") { return HookDecision { decision: "deny", reason: "Blocked core.hooksPath override." } }
+        if low.contains("git reset --hard") { return HookDecision { decision: "deny", reason: "Blocked destructive git reset --hard." } }
+        if low.contains("git push") && (low.contains("--force") || low.contains(" -f ")) && (low.contains("main") || low.contains("master")) {
+            return HookDecision { decision: "deny", reason: "Blocked force-push to main/master." }
+        }
+        if ssn.lib.text.lower(role) == "pentest" {
+            if (low.contains("curl ") || low.contains("wget ") || low.contains("blood-browser ")) && (low.contains("| sh") || low.contains("| bash")) {
+                return HookDecision { decision: "deny", reason: "Blocked piping network output into shell." }
+            }
+            if low.contains("169.254.169.254") || low.contains("metadata.google.internal") {
+                return HookDecision { decision: "deny", reason: "Blocked SSRF metadata target in pentest mode." }
+            }
+        }
+    }
+    HookDecision { decision: "allow", reason: "" }
+}
+
+/// CLI entrypoint: `blood run --offline ssn.hooks.pre_tool.main -- --harness=claude|antigravity`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let harness = "antigravity"
+    for a in args {
+        if a.starts_with("--harness=") { harness = a[10..a.len()].clone() }
+    }
+    let raw = try { std.sys.Stdio.read_all_bytes(1_048_576)?.to_str()? } catch { std.sys.IoError { .. } | std.Malformed { .. } => "{}" }
+    let cur = std.json.Cursor.new(raw)
+    let tn_o: Option<str> = try { .Some(cur.field("tool_name")?.as_str()?) } catch { std.json.Bad { .. } => .None }
+    let tool_name = tn_o ?? ""
+    let file_path = ""
+    let command = ""
+    let root = "."
+    let ti_opt: Option<std.json.Cursor> = try { cur.get_field("tool_input")? } catch { std.json.Bad { .. } => .None }
+    if ti_opt is .Some(ti) {
+        let fp_o: Option<str> = try { .Some(ti.field("file_path")?.as_str()?) } catch { std.json.Bad { .. } => .None }
+        file_path = fp_o ?? ""
+        let cm_o: Option<str> = try { .Some(ti.field("command")?.as_str()?) } catch { std.json.Bad { .. } => .None }
+        command = cm_o ?? ""
+    }
+    let tc_opt: Option<std.json.Cursor> = try { cur.get_field("toolCall")? } catch { std.json.Bad { .. } => .None }
+    if tc_opt is .Some(tc) {
+        if tool_name.is_empty() { let n_o: Option<str> = try { .Some(tc.field("name")?.as_str()?) } catch { std.json.Bad { .. } => .None }; tool_name = n_o ?? "" }
+        let arg_opt: Option<std.json.Cursor> = try { tc.get_field("args")? } catch { std.json.Bad { .. } => .None }
+        if arg_opt is .Some(ar) {
+            if command.is_empty() { let c_o: Option<str> = try { .Some(ar.field("CommandLine")?.as_str()?) } catch { std.json.Bad { .. } => .None }; command = c_o ?? "" }
+            if file_path.is_empty() { let f_o: Option<str> = try { .Some(ar.field("TargetFile")?.as_str()?) } catch { std.json.Bad { .. } => .None }; file_path = f_o ?? "" }
+        }
+    }
+    let cwd_opt: Option<str> = try { .Some(cur.field("cwd")?.as_str()?) } catch { std.json.Bad { .. } => .None }
+    if cwd_opt is .Some(c) { root = c }
+    let profile = std.sys.Env.var("SSN_HOOK_PROFILE") ?? "standard"
+    let mode = std.sys.Env.var("SSN_MODE") ?? "build"
+    let role = std.sys.Env.var("SSN_ROLE") ?? "developer"
+    let dec = evaluate_pre_tool(tool_name, file_path, command, root, profile, mode, role)
+    let resp = format_pre_tool_response(dec, harness)
+    if !resp.stdout.is_empty() { std.sys.Stdio.write_out(resp.stdout)? }
+    if !resp.stderr.is_empty() { std.sys.Stdio.eprintln(resp.stderr) }
+    resp.exit_code
+}

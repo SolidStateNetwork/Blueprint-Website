@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Navigation item rendered in header and mobile menu.
+pub struct NavItem {
+    pub label: str
+    pub href: str
+}
+
+/// Statutory legal disclosure fields (§ 5 DDG / DSGVO).
+pub struct LegalInfo {
+    pub companyName: str
+    pub street: str
+    pub postalCodeAndCity: str
+    pub country: str
+    pub representative: str
+    pub phone: str
+    pub vatId: str
+}
+
+/// Typed Pure-Blood website configuration (no external JSON required).
+pub struct SiteConfig {
+    pub brandName: str
+    pub brandMark: str
+    pub tagline: str
+    pub defaultDescription: str
+    pub locale: str
+    pub addressRegister: str
+    pub domain: str
+    pub ogImage: str = ""
+    pub contactEmail: str
+    pub formEndpoint: str = ""
+    pub mapEmbedUrl: str = ""
+    pub mapEmbedProvider: str = "OpenStreetMap"
+    pub ctaLabel: str
+    pub ctaHref: str
+    pub navigation: Vec<NavItem>
+    pub legal: LegalInfo
+}
+
+/// FAQ accordion entry and Schema.org `FAQPage` item.
+pub struct FaqEntry {
+    pub id: str
+    pub question: str
+    pub answer: str
+    pub order: i64 = 0
+    pub locale: str = "de-DE"
+}
+
+/// Optional `hreflang` alternate link entry.
+pub struct AlternateLink {
+    pub href_lang: str
+    pub href: str
+}
+
+/// Returns true when the site uses informal German `Du` address register.
+pub fn is_informal(cfg: SiteConfig) -> bool {
+    cfg.addressRegister == "Du"
+}
+
+/// Strips trailing slashes from a canonical domain URL.
+pub fn normalize_domain(raw: str) -> str {
+    let trimmed = raw.trim()
+    let n = trimmed.len()
+    let end = n
+    while end > 0 && trimmed.byte(end - 1) == 47u8 {
+        end -= 1
+    }
+    if end == n { trimmed } else { trimmed[0..end].clone() }
+}
+
+/// Joins a base domain and pathname into a canonical URL.
+pub fn join_url(domain: str, pathname: str) -> str {
+    let base = normalize_domain(domain)
+    if pathname.starts_with("http://") || pathname.starts_with("https://") {
+        pathname.clone()
+    } else if pathname.starts_with("/") {
+        "$base$pathname"
+    } else {
+        "$base/$pathname"
+    }
+}

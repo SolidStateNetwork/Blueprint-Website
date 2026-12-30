@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.visual_audit
+
+priv fn flag_val(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+priv fn parse_vp(raw: str) -> (u64, u64) {
+    let low = ssn.lib.text.lower(raw.trim())
+    let p_opt: Option<u64> = try { .Some(low.find("x")?) } catch { std.NotFound { .. } => .None }
+    if p_opt is .Some(pos) {
+        let w = parse_num(low[0..pos].clone(), 1440)
+        let h = parse_num(low[(pos + 1)..low.len()].clone(), 900)
+        if w >= 200 && h >= 200 { return (w, h) }
+    }
+    (1440, 900)
+}
+
+priv fn parse_num(s: str, fallback: u64) -> u64 {
+    let t = s.trim()
+    if t.is_empty() { return fallback }
+    let acc: u64 = 0
+    for b in std.bytes.of_str(t) {
+        if !ssn.lib.text.is_ascii_digit(b) { return fallback }
+        acc = acc * 10 + (b - '0').to_u64()
+    }
+    acc
+}
+
+/// CLI entrypoint: `blood run ssn.visual_audit.main -- [--url URL | --html FILE] [--out-dir DIR] [--viewports CSV] [--offline] [--seo] [--tokens] [--showcase] [--dry-run] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        std.sys.Stdio.write_out("Usage: blood run ssn.visual_audit.main -- [--url URL | --html FILE] [--out-dir DIR] [--viewports 375x812,768x1024,1440x900] [--offline] [--seo] [--tokens] [--showcase] [--dry-run] [--json]\n")?
+        return 0
+    }
+    let out_dir = flag_val(args, "--out-dir") ?? ".ai/.local/visual-audit"
+    let vp_csv = flag_val(args, "--viewports") ?? "375x812,768x1024,1440x900"
+    let offline = !has_flag(args, "--allow-remote")
+    let dry_run = has_flag(args, "--dry-run")
+    let as_json = has_flag(args, "--json")
+
+    if flag_val(args, "--fg") is .Some(fg_hex) {
+        let bg_hex = flag_val(args, "--bg") ?? "#0b0f14"
+        let pass_aa = passes_wcag_aa(fg_hex, bg_hex, has_flag(args, "--large-text"))
+        std.sys.Stdio.write_out("{\"ok\":${if pass_aa { "true" } else { "false" }},\"fg\":${ssn.lib.text.json_quote(fg_hex)},\"bg\":${ssn.lib.text.json_quote(bg_hex)}}\n")?
+        return if pass_aa { 0 } else { 1 }
+    }
+    if has_flag(args, "--showcase") {
+        let title = flag_val(args, "--title") ?? "Blueprint 100% Pure Blood"
+        let sub = flag_val(args, "--subtitle") ?? "Headless visual audit and E2E verification via blood-browser"
+        let shot = std.path.join(out_dir, "showcase.png")
+        if !dry_run {
+            std.sys.Fs.make_dir_all(out_dir)?
+            let sr = render_showcase_png(title, sub, shot)
+            if !sr.ok {
+                std.sys.Stdio.eprintln("Showcase render failed: ${sr.stderr}")
+                return 1
+            }
+        }
+        std.sys.Stdio.write_out("{\"ok\":true,\"showcase\":${ssn.lib.text.json_quote(shot)},\"dryRun\":${if dry_run { "true" } else { "false" }}}\n")?
+        return 0
+    }
+
+    let html_opt: Option<str> = match flag_val(args, "--html") {
+        .Some(p) => ssn.lib.fs.read_text_safe(p)
+        .None => .None
+    }
+    let url_opt = flag_val(args, "--url")
+    if url_opt is .Some(u) {
+        if offline && !ssn.lib.cdp.is_allowed_offline_url(u) {
+            std.sys.Stdio.eprintln("Blocked non-loopback URL under --offline airgap: ${u}")
+            return 1
+        }
+    }
+
+    let seo_ok = true
+    let seo_issues: Vec<str> = []
+    let token_count: u64 = 0
+    if html_opt is .Some(html) {
+        if has_flag(args, "--seo") {
+            let seo = audit_html_seo(html)
+            seo_ok = seo.ok
+            seo_issues = seo.issues
+        }
+        if has_flag(args, "--tokens") {
+            token_count = extract_css_tokens(html).len()
+        }
+    }
+
+    let shots: Vec<str> = []
+    if !dry_run {
+        std.sys.Fs.make_dir_all(out_dir)?
+        for vp in ssn.lib.text.split_csv(vp_csv) {
+            let (w, h) = parse_vp(vp)
+            let fname = "audit-${ssn.lib.text.u64_str(w)}x${ssn.lib.text.u64_str(h)}.png"
+            let dest = std.path.join(out_dir, fname)
+            let ok = if html_opt is .Some(h_src) {
+                ssn.lib.browser.screenshot_html_to_png(h_src, dest, w, h).ok
+            } else if url_opt is .Some(u) {
+                ssn.lib.cdp.capture_url_png(u, dest, offline, w, h).ok
+            } else {
+                false
+            }
+            if ok { shots.push(dest) }
+        }
+    }
+
+    let ok = seo_ok && (dry_run || shots.len() > 0 || html_opt is .Some(_))
+    if as_json {
+        let sa = "["
+        for i in 0..shots.len() { if i > 0 { sa.push(",") }; sa.push(ssn.lib.text.json_quote(shots[i])) }
+        sa.push("]")
+        let ia = "["
+        for i in 0..seo_issues.len() { if i > 0 { ia.push(",") }; ia.push(ssn.lib.text.json_quote(seo_issues[i])) }
+        ia.push("]")
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"offline\":${if offline { "true" } else { "false" }},\"dryRun\":${if dry_run { "true" } else { "false" }},\"screenshots\":${sa},\"tokenCount\":${ssn.lib.text.u64_str(token_count)},\"seoIssues\":${ia}}\n")?
+    } else {
+        std.sys.Stdio.write_out("Visual audit: ok=${if ok { "true" } else { "false" }}, screenshots=${ssn.lib.text.u64_str(shots.len())}, tokens=${ssn.lib.text.u64_str(token_count)}, seoIssues=${ssn.lib.text.u64_str(seo_issues.len())}.\n")?
+    }
+    if ok { 0 } else { 1 }
+}

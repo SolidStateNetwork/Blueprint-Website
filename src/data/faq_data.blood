@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+
+namespace site
+
+/// Clean Stand-0 starter FAQ entries (overwritten by the client kickoff CLI).
+pub fn default_faqs() -> Vec<FaqEntry> {
+    [
+        FaqEntry {
+            id: "ablauf",
+            question: "Wie läuft die Zusammenarbeit typischerweise ab?",
+            answer: "[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte für Ihre Anfrage.",
+            order: 1,
+            locale: "de-DE",
+        },
+        FaqEntry {
+            id: "datenschutz",
+            question: "Welche Daten werden beim Besuch dieser Website verarbeitet?",
+            answer: "Diese Website wird rein statisch mit lokal eingebundenen Schriftarten und ohne Tracking-Cookies ausgeliefert. Details finden Sie in der Datenschutzerklärung.",
+            order: 2,
+            locale: "de-DE",
+        },
+    ]
+}

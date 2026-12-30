@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.site.kickoff
+
+priv fn slugify(input: str) -> str {
+    let low = ssn.lib.text.lower(input)
+        .replace("ä", "ae")
+        .replace("ö", "oe")
+        .replace("ü", "ue")
+        .replace("ß", "ss")
+    let out = std.bytes.Bytes.new()
+    let bs: [u8] = low
+    let last_dash = true
+    for i in 0..bs.len() {
+        let c = bs[i]
+        if ssn.lib.text.is_ascii_alnum(c) {
+            out.push_byte(c)
+            last_dash = false
+        } else if !last_dash {
+            out.push_byte('-')
+            last_dash = true
+        }
+    }
+    let s = out.into_str_lossy()
+    let end = s.len()
+    while end > 0 && s.byte(end - 1) == '-' { end -= 1 }
+    let res = if end == s.len() { s } else { s[0..end].clone() }
+    if res.is_empty() { "client-website" } else { res }
+}
+
+priv fn make_mark(input: str) -> str {
+    let parts = input.trim().split(" ")
+    let letters = std.bytes.Bytes.new()
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() && letters.len() < 2 { letters.push_byte(t.byte(0)) }
+    }
+    let m = letters.into_str_lossy()
+    if m.is_empty() { "CW" } else { m }
+}
+
+priv fn host_from_domain(domain: str) -> str {
+    let d = domain.trim()
+    let no_scheme = if d.starts_with("https://") { d[8..d.len()].clone() }
+        else if d.starts_with("http://") { d[7..d.len()].clone() }
+        else { d }
+    let host = match try no_scheme.find("/") { .Ok(p) => no_scheme[0..p].clone(), .Err(_) => no_scheme }
+    if host.starts_with("www.") { host[4..host.len()].clone() } else { host }
+}
+
+priv fn flag_val(args: [str], name: str) -> str {
+    let prefix = "$name="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == name && i + 1 < args.len { return args[i + 1].clone() }
+        if args[i].starts_with(prefix) { return args[i][prefix.len()..args[i].len()].clone() }
+        i += 1
+    }
+    ""
+}
+
+priv fn has_flag(args: [str], name: str) -> bool {
+    for a in args { if a == name { return true } }
+    false
+}
+
+/// Renders typed Pure-Blood `src/data/site_data.blood` content for a new client project.
+pub fn render_site_data_blood(name: str, mark: str, tagline: str, domain: str, register: str, email: str) -> str {
+    let q_name = ssn.lib.text.json_quote(name)
+    let q_mark = ssn.lib.text.json_quote(mark)
+    let q_tag = ssn.lib.text.json_quote(tagline)
+    let q_desc = ssn.lib.text.json_quote("Offizielle Website von $name – schnell, barrierefrei und DSGVO-konform.")
+    let q_dom = ssn.lib.text.json_quote(domain)
+    let q_reg = ssn.lib.text.json_quote(register)
+    let q_mail = ssn.lib.text.json_quote(email)
+    "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\n\nnamespace site\n\npub fn default_site_config() -> SiteConfig {\n    SiteConfig {\n        brandName: $q_name,\n        brandMark: $q_mark,\n        tagline: $q_tag,\n        defaultDescription: $q_desc,\n        locale: \"de-DE\",\n        addressRegister: $q_reg,\n        domain: $q_dom,\n        ogImage: \"\",\n        contactEmail: $q_mail,\n        formEndpoint: \"\",\n        ctaLabel: \"Kontakt aufnehmen\",\n        ctaHref: \"/#kontakt\",\n        navigation: [\n            NavItem { label: \"Leistungen\", href: \"/#leistungen\" },\n            NavItem { label: \"Über uns\", href: \"/#ueber-uns\" },\n            NavItem { label: \"Kontakt\", href: \"/#kontakt\" },\n        ],\n        legal: LegalInfo {\n            companyName: $q_name,\n            street: \"[Straße und Hausnummer]\",\n            postalCodeAndCity: \"[PLZ Ort]\",\n            country: \"Deutschland\",\n            representative: \"[Vertretungsberechtigte Person]\",\n            phone: \"[Telefonnummer]\",\n            vatId: \"[USt-IdNr. optional]\",\n        },\n    }\n}\n"
+}
+
+/// CLI entrypoint: `blood run ssn.site.kickoff.main -- --name "Company" --domain "https://company.de" [--register Sie|Du] [--email ...] [--slug ...] [--mark ...] [--dry-run]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let name = flag_val(args, "--name")
+    let raw_domain = flag_val(args, "--domain")
+    let reg_raw = flag_val(args, "--register")
+    let register = if reg_raw.is_empty() { "Sie" } else { reg_raw }
+    let dry_run = has_flag(args, "--dry-run")
+    if name.trim().is_empty() || raw_domain.trim().is_empty() {
+        std.sys.Stdio.eprintln("Usage: blood run ssn.site.kickoff.main -- --name \"Company\" --domain \"https://company.de\" [--register Sie|Du] [--email ...] [--slug ...] [--mark ...] [--dry-run]")
+        return 1
+    }
+    if register != "Sie" && register != "Du" {
+        std.sys.Stdio.eprintln("ERROR: --register must be 'Sie' or 'Du'.")
+        return 1
+    }
+    let d_trim = raw_domain.trim()
+    let with_scheme = if d_trim.starts_with("http://") || d_trim.starts_with("https://") { d_trim } else { "https://$d_trim" }
+    let d_end = with_scheme.len()
+    while d_end > 0 && with_scheme.byte(d_end - 1) == '/' { d_end -= 1 }
+    let domain = if d_end == with_scheme.len() { with_scheme } else { with_scheme[0..d_end].clone() }
+    let host = host_from_domain(domain)
+    let email_arg = flag_val(args, "--email")
+    let email = if email_arg.is_empty() { "kontakt@$host" } else { email_arg }
+    let slug_arg = flag_val(args, "--slug")
+    let slug = if slug_arg.is_empty() { slugify(name) } else { slug_arg }
+    let mark_arg = flag_val(args, "--mark")
+    let mark = if mark_arg.is_empty() { make_mark(name) } else { mark_arg }
+    let tagline = if register == "Du" {
+        "Klare Lösungen für deine Kundinnen und Kunden."
+    } else {
+        "Klare Lösungen für Ihre Kundinnen und Kunden."
+    }
+    if !dry_run {
+        ssn.lib.fs.write_text_parents("src/data/site_data.blood", render_site_data_blood(name, mark, tagline, domain, register, email))?
+        let ans = if register == "Du" { "[Antwort vor Go-Live anpassen] Beschreibe hier die ersten Schritte für deine Anfrage." } else { "[Antwort vor Go-Live anpassen] Beschreiben Sie hier die ersten Schritte für Ihre Anfrage." }
+        let faq_src = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 SolidStateNetwork\n\nnamespace site\n\npub fn default_faqs() -> Vec<FaqEntry> {\n    [\n        FaqEntry {\n            id: \"ablauf\",\n            question: \"Wie läuft die Zusammenarbeit typischerweise ab?\",\n            answer: ${ssn.lib.text.json_quote(ans)},\n            order: 1,\n            locale: \"de-DE\",\n        },\n    ]\n}\n"
+        ssn.lib.fs.write_text_parents("src/data/faq_data.blood", faq_src)?
+        ssn.lib.fs.write_text_parents("memory/PROJECT_STATE.md", "# Project State (`memory/PROJECT_STATE.md`)\n\n- **Project Slug:** `$slug`\n- **Display Name:** $name\n- **Production Domain:** `$domain` (`addressRegister: \"$register\"`)\n- **Stack:** 100% Pure Blood v0.0.28 (`pkg/html`, typed CSS AST, self-hosted `.woff2`, `blood-browser v0.1.12`)\n- **Last Verified:** `[BB-001]`\n")?
+        ssn.lib.fs.write_text_parents("memory/BLACKBOX.md", "# Engineering Blackbox (`memory/BLACKBOX.md`)\n\n---\n\n## [BB-001] Project Kickoff ($name)\n\n- **Scope:** Initialized client project `$slug` (`$domain`, register `$register`) via `blood run ssn.site.kickoff.main`.\n")?
+        ssn.lib.fs.write_text_parents("memory/MILESTONES.md", "# Milestones (`memory/MILESTONES.md`)\n\n- [x] Initialize metadata via `blood run ssn.site.kickoff.main`\n- [ ] Complete `docs/BRIEF.md`, `DESIGN.md`, and `src/styles/tokens.blood`\n- [ ] Pass `blood check --all-errors`, `blood lint`, `blood test --all-reaching`, and `blood run ssn.site.ui_verify.main`\n")?
+    }
+    let tag = if dry_run { "[DRY-RUN] Would initialize" } else { "OK: Initialized" }
+    std.sys.Stdio.eprintln("$tag '$name' (slug: $slug, mark: $mark, domain: $domain, register: $register, email: $email).")
+    0
+}

@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.security.audit_deps_ci
+
+priv const UNAUDITED_CRYPTO_DEPS: [str; 6] = ["\"tls\"", "\"http.tls\"", "\"jwt\"", "\"bls\"", "\"kzg\"", "\"secp256k1\""]
+
+/// Report of Blood capability, dependency pinning, crypto, and CI workflow checks.
+pub struct SupplyChainReport {
+    pub ok: bool
+    pub errors: Vec<str>
+    pub warnings: Vec<str>
+    pub manifests_checked: u64
+}
+
+priv fn flag_val(args: [str], flag: str) -> Option<str> {
+    let prefix = "${flag}="
+    let i: u64 = 0
+    while i < args.len {
+        if args[i] == flag && i + 1 < args.len { return .Some(args[i + 1].clone()) }
+        if args[i].starts_with(prefix) { return .Some(args[i][prefix.len()..args[i].len()].clone()) }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}
+
+priv fn has_adr_ack(root: str, token: str) -> bool needs { std.sys.Fs } {
+    let .Some(adr) = ssn.lib.fs.read_text_safe(std.path.join(root, ".ai/04-decisions.md")) else { return false }
+    ssn.lib.text.contains_ci(adr, token)
+}
+
+priv fn check_git_dep_pins(rel: str, body: str, mut errors: Vec<str>) {
+    for line in ssn.lib.text.split_lines(body) {
+        let t = line.trim()
+        if !t.contains(".Git") && !t.contains("git:") { continue }
+        if !t.contains("rev:") {
+            errors.push("${rel}: .Git dependency missing pinned commit rev:")
+            continue
+        }
+        let pos_opt: Option<u64> = try { .Some(t.find("rev:")?) } catch { std.NotFound { .. } => .None }
+        if pos_opt is .Some(pos) {
+            let after = t[(pos + 4)..t.len()].trim()
+            if after.starts_with("\"") {
+                let tail = after[1..after.len()].clone()
+                let eq_opt: Option<u64> = try { .Some(tail.find("\"")?) } catch { std.NotFound { .. } => .None }
+                if eq_opt is .Some(end_q) {
+                    let rev = tail[0..end_q].clone()
+                    if !ssn.lib.text.is_hex_range(rev, 40, 64) {
+                        errors.push("${rel}: .Git rev \"${rev}\" must be a 40- or 64-hex commit hash")
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn check_manifest(root: str, rel: str, body: str, mut errors: Vec<str>, mut warnings: Vec<str>) needs { std.sys.Fs } {
+    let is_pkg = rel.ends_with("package.blood")
+    if is_pkg && !body.contains("caps:") {
+        errors.push("${rel}: Package manifest must declare explicit caps: [...]")
+    }
+    if body.contains("allow_ffi: true") || body.contains("ffi:") {
+        if !has_adr_ack(root, "ffi") {
+            errors.push("${rel}: FFI opt-in requires an explicit ADR entry in .ai/04-decisions.md")
+        }
+    }
+    for line in ssn.lib.text.split_lines(body) {
+        let t = line.trim()
+        if !t.starts_with("Dep ") && !t.starts_with("Dep{") { continue }
+        for tok in UNAUDITED_CRYPTO_DEPS {
+            if t.contains(tok) && !has_adr_ack(root, tok.replace("\"", "")) {
+                warnings.push("${rel}: unaudited crypto/TLS dependency ${tok} requires explicit ADR risk acknowledgment in .ai/04-decisions.md")
+            }
+        }
+    }
+    check_git_dep_pins(rel, body, mut errors)
+}
+
+/// Audits `workspace.blood`, every `package.blood`, `blood-browser` pinning, and GitHub workflows.
+pub fn run_audit(root: str) -> SupplyChainReport needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    let manifests: u64 = 0
+    let files: Vec<str> = []
+    ssn.lib.fs.walk_files(root, ssn.lib.fs.IGNORED_DIRS, mut files)
+    let inner: [str; 2] = [".git", ".blood"]
+    let ssn_dir = std.path.join(root, ".agents/ssn")
+    if ssn.lib.fs.is_dir(ssn_dir) {
+        let sf: Vec<str> = []
+        ssn.lib.fs.walk_files(ssn_dir, inner, mut sf)
+        for s in sf { files.push(".agents/ssn/${s}") }
+    }
+    for rel in files {
+        if rel.ends_with("workspace.blood") || rel.ends_with("package.blood") {
+            manifests += 1
+            if ssn.lib.fs.read_text_safe(std.path.join(root, rel)) is .Some(body) {
+                check_manifest(root, rel, body, mut errors, mut warnings)
+            }
+        }
+        if (rel.ends_with(".yml") || rel.ends_with(".yaml") || rel.ends_with(".sh") || rel.ends_with(".json")) && !rel.contains("/tests/") {
+            if ssn.lib.fs.read_text_safe(std.path.join(root, rel)) is .Some(body) {
+                let banned = "npx "
+                banned.push("@context-dot-dev/blood-browser")
+                if body.contains(banned) {
+                    errors.push("${rel}: unpinned ${banned} invocation is forbidden; use SHA-256-pinned blood-browser binary")
+                }
+            }
+        }
+    }
+    let wf = ssn.lib.shield_config.audit_github_workflows(root)
+    for e in wf.errors { errors.push(e.clone()) }
+    for w in wf.warnings { warnings.push(w.clone()) }
+    SupplyChainReport { ok: errors.len() == 0, errors, warnings, manifests_checked: manifests }
+}
+
+priv fn json_arr(xs: [str]) -> str {
+    let out = "["
+    for i in 0..xs.len { if i > 0 { out.push(",") }; out.push(ssn.lib.text.json_quote(xs[i])) }
+    out.push("]")
+    out
+}
+
+/// CLI entrypoint: `blood run ssn.security.audit_deps_ci.main -- [--root DIR] [--strict] [--json]`.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = flag_val(args, "--root") ?? "."
+    let strict = has_flag(args, "--strict")
+    let rep = run_audit(root)
+    let ok = rep.ok && (!strict || rep.warnings.len() == 0)
+    if has_flag(args, "--json") {
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }},\"manifestsChecked\":${ssn.lib.text.u64_str(rep.manifests_checked)},\"errors\":${json_arr(rep.errors)},\"warnings\":${json_arr(rep.warnings)}}\n")?
+        return if ok { 0 } else { 1 }
+    }
+    for e in rep.errors { std.sys.Stdio.eprintln("ERROR: ${e}") }
+    for w in rep.warnings { std.sys.Stdio.eprintln("WARN: ${w}") }
+    std.sys.Stdio.write_out("Security dep/CI audit: ${ssn.lib.text.u64_str(rep.manifests_checked)} manifest(s), ${ssn.lib.text.u64_str(rep.errors.len())} error(s), ${ssn.lib.text.u64_str(rep.warnings.len())} warning(s).\n")?
+    if ok { 0 } else { 1 }
+}

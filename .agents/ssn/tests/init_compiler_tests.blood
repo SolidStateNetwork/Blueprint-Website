@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.tests
+
+test "harness compiler accepts 5 harnesses and rejects OpenCode and foreign stacks" {
+    provide { std.sys.Host } {
+        let tmp = "/tmp/ssn-test-compiler-1"
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
+        std.sys.Fs.make_dir_all(tmp)?
+
+        assert ssn.lib.compiler.compile_harnesses(tmp, "opencode", "blood", "developer", true) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(tmp, "claude", "python", "developer", true) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(tmp, "claude", "rust", "developer", true) is .Err(_)
+        assert ssn.lib.compiler.compile_harnesses(tmp, "claude", "typescript", "developer", true) is .Err(_)
+
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+}
+
+test "scaffold_package creates pure Blood package with unit and E2E tests" {
+    provide { std.sys.Host } {
+        let tmp = "/tmp/ssn-test-scaffold-1"
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
+        std.sys.Fs.make_dir_all(tmp)?
+        std.sys.write_text(std.path.join(tmp, "workspace.blood"), "Workspace {\n    toolchain: \"0.0.28\"\n    members: [\".agents/ssn\"]\n}\n")?
+
+        let res = ssn.init.scaffold_package(tmp, "demo_app")
+        assert res is .Ok(_)
+        assert ssn.lib.fs.path_exists(std.path.join(tmp, "demo_app/package.blood"))
+        assert ssn.lib.fs.path_exists(std.path.join(tmp, "demo_app/main.blood"))
+        assert ssn.lib.fs.path_exists(std.path.join(tmp, "demo_app/main_tests.blood"))
+        assert ssn.lib.fs.path_exists(std.path.join(tmp, "demo_app/e2e_tests.blood"))
+        let ws = ssn.lib.fs.read_text_safe(std.path.join(tmp, "workspace.blood")) ?? ""
+        assert ws.contains("\"demo_app\"")
+
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+}
+
+test "register_browser_mcp adds pinned blood-browser entry cleanly" {
+    provide { std.sys.Host } {
+        let tmp = "/tmp/ssn-test-bmcp-1"
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
+        std.sys.Fs.make_dir_all(tmp)?
+        std.sys.write_text(std.path.join(tmp, ".mcp.json"), "{\n  \"mcpServers\": {\n    \"ssn-memory\": {\n      \"command\": \"blood\"\n    }\n  }\n}\n")?
+        let updated = ssn.init.register_browser_mcp(tmp)?
+        assert updated.len() == 1
+        let raw = ssn.lib.fs.read_text_safe(std.path.join(tmp, ".mcp.json")) ?? ""
+        assert raw.contains("\"blood-browser\"")
+        assert !raw.contains("npx ")
+
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+}
+
+test "run_doctor reports Blood toolchain and valid repo configs" {
+    provide { std.sys.Host } {
+        let rep = ssn.init.run_doctor(".")
+        assert rep.ok
+        assert rep.bsqlite_ok
+        assert rep.invalid_json.len() == 0
+        assert rep.blood_version.contains("0.0.28")
+        assert rep.blood_browser_version.contains("0.1.12")
+    }
+}

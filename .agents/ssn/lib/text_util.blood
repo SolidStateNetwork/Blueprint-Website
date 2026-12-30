@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 SolidStateNetwork
+namespace ssn.lib.text
+
+/// Returns true if `b` is ASCII whitespace.
+pub fn is_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+/// Returns true if `b` is an ASCII decimal digit.
+pub fn is_ascii_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+/// Returns true if `b` is an ASCII letter.
+pub fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+/// Returns true if `b` is an ASCII alphanumeric character.
+pub fn is_ascii_alnum(b: u8) -> bool {
+    is_ascii_alpha(b) || is_ascii_digit(b)
+}
+
+/// Returns true if `b` is a hexadecimal digit.
+pub fn is_hex_digit(b: u8) -> bool {
+    is_ascii_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+/// Returns true if `s` has exact length `n` and contains only hex digits.
+pub fn is_hex_len(s: str, n: u64) -> bool {
+    let bs: [u8] = s
+    if bs.len != n { return false }
+    for i in 0..bs.len {
+        if !is_hex_digit(bs[i]) { return false }
+    }
+    true
+}
+
+/// Returns true if `s` has length in `lo..=hi` and contains only hex digits.
+pub fn is_hex_range(s: str, lo: u64, hi: u64) -> bool {
+    let bs: [u8] = s
+    if bs.len < lo || bs.len > hi { return false }
+    for i in 0..bs.len {
+        if !is_hex_digit(bs[i]) { return false }
+    }
+    true
+}
+
+/// Returns lowercase ASCII copy of `s`.
+pub fn lower(s: str) -> str {
+    std.text.ascii_lower_str(s)
+}
+
+/// Returns true if `hay` contains `needle` ignoring ASCII case.
+pub fn contains_ci(hay: str, needle: str) -> bool {
+    lower(hay).contains(lower(needle))
+}
+
+/// Splits `s` on `'\n'` and strips trailing `'\r'` from each line.
+pub fn split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.is_empty() { return out }
+    let bs: [u8] = s
+    let start: u64 = 0
+    for i in 0..bs.len {
+        if bs[i] == '\n' {
+            let end = if i > start && bs[i - 1] == '\r' { i - 1 } else { i }
+            out.push(s[start..end].clone())
+            start = i + 1
+        }
+    }
+    if start <= bs.len {
+        let end = if bs.len > start && bs[bs.len - 1] == '\r' { bs.len - 1 } else { bs.len }
+        out.push(s[start..end].clone())
+    }
+    out
+}
+
+/// Counts lines in `s` matching JS `text.split(/\r?\n/).length` (0 for empty).
+pub fn count_lines(s: str) -> u64 {
+    if s.is_empty() { return 0 }
+    split_lines(s).len()
+}
+
+/// Strips surrounding ASCII double or single quotes if matched.
+pub fn unquote(s: str) -> str {
+    let t = s.trim()
+    let bs: [u8] = t
+    if bs.len >= 2 && ((bs[0] == '"' && bs[bs.len - 1] == '"') || (bs[0] == '\'' && bs[bs.len - 1] == '\'')) {
+        return t[1..(bs.len - 1)].clone()
+    }
+    t.clone()
+}
+
+/// Escapes `s` as a JSON string literal (including surrounding quotes).
+pub fn json_quote(s: str) -> str {
+    std.json.encode<str>(s)
+}
+
+/// Escapes `s` for safe HTML text and attribute interpolation (UTF-8 safe).
+pub fn escape_html(s: str) -> str {
+    let a = s.replace("&", "&amp;")
+    let b = a.replace("<", "&lt;")
+    let c = b.replace(">", "&gt;")
+    let d = c.replace("\"", "&quot;")
+    d.replace("'", "&#39;")
+}
+
+/// Splits comma-separated tokens, trimming whitespace and dropping empties.
+pub fn split_csv(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if raw.trim().is_empty() { return out }
+    let parts = raw.split(",")
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() { out.push(t.clone()) }
+    }
+    out
+}
+
+/// Returns true if `xs` contains `target`.
+pub fn vec_contains(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target { return true }
+    }
+    false
+}
+
+/// Returns true if `s` starts with any prefix in `prefixes`.
+pub fn starts_with_any(s: str, prefixes: [str]) -> bool {
+    for p in prefixes {
+        if s.starts_with(p) { return true }
+    }
+    false
+}
+
+/// Normalizes backslashes to POSIX forward slashes and trims leading `./`.
+pub fn to_posix(p: str) -> str {
+    let out = p.replace("\\", "/")
+    while out.starts_with("./") {
+        let bs: [u8] = out
+        out = out[2..bs.len].clone()
+    }
+    out
+}
+
+/// Extracts lowercase file extension including leading dot, or `""`.
+pub fn ext_lower(p: str) -> str {
+    let norm = to_posix(p)
+    let bs: [u8] = norm
+    let dot: Option<u64> = .None
+    for i in 0..bs.len {
+        if bs[i] == '/' { dot = .None }
+        else if bs[i] == '.' { dot = .Some(i) }
+    }
+    match dot {
+        .Some(idx) => {
+            if idx + 1 >= bs.len { "" } else { lower(norm[idx..bs.len].clone()) }
+        }
+        .None => ""
+    }
+}
+
+/// Extracts base filename after last `/`.
+pub fn basename(p: str) -> str {
+    let norm = to_posix(p)
+    let bs: [u8] = norm
+    let slash: Option<u64> = .None
+    for i in 0..bs.len {
+        if bs[i] == '/' { slash = .Some(i) }
+    }
+    match slash {
+        .Some(idx) => norm[(idx + 1)..bs.len].clone()
+        .None => norm
+    }
+}
+
+/// Extracts directory portion before last `/`, or `"."`.
+pub fn dirname(p: str) -> str {
+    let norm = to_posix(p)
+    let bs: [u8] = norm
+    let slash: Option<u64> = .None
+    for i in 0..bs.len {
+        if bs[i] == '/' { slash = .Some(i) }
+    }
+    match slash {
+        .Some(idx) => {
+            if idx == 0 { "/" } else { norm[0..idx].clone() }
+        }
+        .None => "."
+    }
+}
+
+/// Returns true if `slug` matches `^[a-z0-9][a-z0-9._-]{0,79}$`.
+pub fn is_slug(s: str) -> bool {
+    let bs: [u8] = s
+    if bs.len == 0 || bs.len > 80 { return false }
+    if !((bs[0] >= 'a' && bs[0] <= 'z') || is_ascii_digit(bs[0])) { return false }
+    for i in 1..bs.len {
+        let b = bs[i]
+        let ok = (b >= 'a' && b <= 'z') || is_ascii_digit(b) || b == '.' || b == '_' || b == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Returns true if `s` is a valid non-empty ASCII identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+pub fn is_ident(s: str) -> bool {
+    let bs: [u8] = s
+    if bs.len == 0 { return false }
+    if !(is_ascii_alpha(bs[0]) || bs[0] == '_') { return false }
+    for i in 1..bs.len {
+        if !(is_ascii_alnum(bs[i]) || bs[i] == '_') { return false }
+    }
+    true
+}
+
+/// Formats `u64` as decimal string.
+pub fn u64_str(n: u64) -> str {
+    let out = ""
+    std.text.push_u64(mut out, n)
+    out
+}
+
+/// Formats `i64` as decimal string.
+pub fn i64_str(n: i64) -> str {
+    let out = ""
+    std.text.push_i64(mut out, n)
+    out
+}
+
+/// Returns `true` if `s` matches glob `pattern` (`*`, `**`, `**/`, `?`).
+pub fn glob_match(pattern: str, rel: str) -> bool {
+    let p = to_posix(pattern.trim())
+    let s = to_posix(rel.trim())
+    if p.is_empty() { return false }
+    if p.ends_with("/") { p.push("**") }
+    let pb: [u8] = p
+    let sb: [u8] = s
+    glob_match_bytes(pb, sb, 0, 0)
+}
+
+priv fn glob_match_bytes(p: [u8], s: [u8], pi: u64, si: u64) -> bool {
+    if pi == p.len { return si == s.len }
+    if pi + 2 < p.len && p[pi] == '*' && p[pi + 1] == '*' && p[pi + 2] == '/' {
+        // Match zero directories or advance across any characters + '/'
+        if glob_match_bytes(p, s, pi + 3, si) { return true }
+        let k = si
+        while k < s.len {
+            if s[k] == '/' && glob_match_bytes(p, s, pi + 3, k + 1) { return true }
+            k += 1
+        }
+        return false
+    }
+    if pi + 1 < p.len && p[pi] == '*' && p[pi + 1] == '*' {
+        let k = si
+        while k <= s.len {
+            if glob_match_bytes(p, s, pi + 2, k) { return true }
+            k += 1
+        }
+        return false
+    }
+    if p[pi] == '*' {
+        let k = si
+        while k <= s.len {
+            if glob_match_bytes(p, s, pi + 1, k) { return true }
+            if k < s.len && s[k] == '/' { break }
+            k += 1
+        }
+        return false
+    }
+    if si == s.len { return false }
+    if p[pi] == '?' && s[si] != '/' {
+        return glob_match_bytes(p, s, pi + 1, si + 1)
+    }
+    if p[pi] == s[si] {
+        return glob_match_bytes(p, s, pi + 1, si + 1)
+    }
+    false
+}
+
+/// Returns true if `rel` matches any glob pattern in `globs`.
+pub fn matches_any(rel: str, globs: [str]) -> bool {
+    let norm = to_posix(rel)
+    if norm.is_empty() { return false }
+    for g in globs {
+        let clean = g.trim()
+        if !clean.is_empty() && (norm == to_posix(clean) || glob_match(clean, norm)) { return true }
+    }
+    false
+}
