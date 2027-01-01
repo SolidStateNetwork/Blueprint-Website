@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 SolidStateNetwork
+
+namespace blueprint_pilot
+
+priv fn find_stylesheet(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let match_path = ""
+    for entry in std.sys.Fs.list(dir)? {
+        if entry.kind is .File && entry.name.starts_with("site.") && entry.name.ends_with(".css") {
+            if !match_path.is_empty() {
+                fail std.sys.io(.Invalid, "Use a fresh baseline build with exactly one stylesheet")
+            }
+            match_path = std.path.join(dir, entry.name)
+        }
+    }
+    if match_path.is_empty() {
+        fail std.sys.io(.NotFound, "Build the baseline before running this experiment")
+    }
+    match_path
+}
+
+priv fn build_probe(baseline: str, escape_only: bool) -> web.build.Report needs { std.sys.Fs } fails { std.sys.IoError } {
+    let output = if escape_only { "test-results/blood-web-escape" } else { "test-results/blood-web-404" }
+    let site = web.build.Site.new(output)
+    site.clean = true
+    site.public_dir = "public"
+    site.origin = "https://example.com"
+    site.emit_cf_headers = false
+    let css_href = site.add_asset("site.css", find_stylesheet(std.path.join(baseline, "_blood"))?)?
+    site.add_raw_file("favicon.svg", std.path.join(baseline, "favicon.svg"))?
+    let headers = std.sys.Fs.read_text("public/_headers") catch {
+        std.Malformed { .. } => fail std.sys.io(.Invalid, "public/_headers must be UTF-8"),
+        e => fail e,
+    }
+    site.add_raw("_headers", "${headers}\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n")
+    if escape_only {
+        add_escape_probe(mut site, css_href)
+    } else {
+        add_not_found(mut site, css_href)
+        add_legal_pages(mut site, css_href)
+        add_home(mut site, css_href)
+    }
+    site.build()?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let baseline = if args.is_empty() { "dist" } else { args[0].clone() }
+        try {
+            let escape_only = args.len() > 1u64 && args[1] == "--escape-probe"
+            let report = build_probe(baseline, escape_only)?
+            std.sys.Stdio.write_out(report.format_table())?
+            if report.warnings.is_empty() { 0u8 } else { 1u8 }
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Pilot build failed")
+                1u8
+            }
+        }
+    }
+}

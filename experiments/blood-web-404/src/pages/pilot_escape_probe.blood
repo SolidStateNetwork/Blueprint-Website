@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 SolidStateNetwork
+
+namespace blueprint_pilot
+
+pub fn add_escape_probe(mut site: web.build.Site, css_href: str) {
+    let hostile_text = "<script>alert('x')</script> & safe"
+    let hostile_attribute = "\" onmouseover=\"alert('x')"
+    pilot_add_page(mut site, PilotPage {
+        route: "/escape-probe/index.html",
+        canonical_path: "/escape-probe",
+        title: "Escape <script> & \"quoted\"",
+        description: "Description <img src=x onerror=alert(1)> & \"quoted\"",
+        css_href: css_href.clone(),
+        noindex: true,
+    }) { v =>
+        v.main { v =>
+            v.div { v =>
+                v.attr("title", hostile_attribute)
+                v.text(hostile_text)
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "blueprint_pilot"
+    entry: "blueprint_pilot.main"
+    src: "src"
+    toolchain: "0.0.28"
+    caps: [.Fs, .Stdio, .Env]
+    test_caps: []
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "084c6cf5882cea1a2658a3460142b5825f81a55e", path: "pkg/web" } }
+        Dep { name: "web.build", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "084c6cf5882cea1a2658a3460142b5825f81a55e", path: "pkg/web/build" }, caps: [.Fs, .Stdio] }
+    ]
+}

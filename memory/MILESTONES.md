@@ -10,6 +10,10 @@
 - [x] `SolidStateNetwork` governance engine (`.agents/ssn/`), `bsqlite` stdio MCP (`ssn.mcp.main`), active `.agents/hooks.json`, 11 `ssn-*` subagents, 15 bundled MIT skills, and 5 `.ai/01..05-*.md` shells
 - [x] Loopback-airgapped **`blood-browser v0.1.12`** E2E & Light/Dark WCAG 2.1 AA verification (`blood run ssn.site.ui_verify.main`) and SHA-256-pinned GitHub Actions CI
 
+## Planned Template Work
+
+See the [template roadmap](../docs/ROADMAP.md) for the Blood-first migration, design pilot, and separate acceptance gates. These are not per-client launch tasks.
+
 ## Per-Client Website Checklist (Reset When Cloning Template)
 
 - [ ] Run `blood pkg fetch`, `blood run ssn.init.main -- --stack blood`, `blood run ssn.init.main -- --doctor`, and `blood run ssn.site.kickoff.main -- --name "..." --domain "https://..." --register Sie`

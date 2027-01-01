@@ -63,6 +63,7 @@ blood run ssn.site.ui_verify.main
 | [`docs/DECISIONS.md`](./docs/DECISIONS.md) | Architecture Decision Records (`ADR-001`..`ADR-003`) |
 | [`docs/ENVIRONMENTS.md`](./docs/ENVIRONMENTS.md) | Blood `v0.0.28` and `blood-browser v0.1.12` setup |
 | [`docs/HANDOVER.md`](./docs/HANDOVER.md) | Static hosting, Docker Pure-Blood server, and launch checklist |
+| [`docs/ROADMAP.md`](./docs/ROADMAP.md) | Planned Blood-first migration, reference site, and acceptance criteria |
 | [`docs/REPORT_TEMPLATE.md`](./docs/REPORT_TEMPLATE.md) | Mandatory German final report template |
 
 ## License
