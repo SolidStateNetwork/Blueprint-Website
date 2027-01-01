@@ -245,13 +245,29 @@ jobs:
       - name: Run blood-browser 1440px/390px light+dark WCAG 2.1 AA audit
         run: blood run ssn.site.ui_verify.main
 
-      - name: Build and smoke-test production Docker image
+      - name: Compare production and isolated pilot delivery in Docker
+        shell: bash
         run: |
           image="blueprint-website:${GITHUB_SHA}"
-          container="blueprint-website-ci-${GITHUB_RUN_ID}"
-          trap 'docker rm --force "$container" >/dev/null 2>&1 || true; docker image rm "$image" >/dev/null 2>&1 || true' EXIT
+          trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
           docker build --pull --tag "$image" .
-          docker run --detach \
+          pilot="$RUNNER_TEMP/blueprint-pilot"
+          mkdir -p "$pilot"
+          cp -R test-results/blood-web-404/. "$pilot/"
+          chmod -R a+rX "$pilot"
+          for variant in standard pilot; do (
+          container="blueprint-website-ci-${GITHUB_RUN_ID}-${variant}"
+          trap 'docker rm --force "$container" >/dev/null 2>&1 || true' EXIT
+          mount_args=()
+          root=dist
+          prefix=/_blood
+          if [ "$variant" = pilot ]; then
+            mount_args=(--mount "type=bind,src=$pilot,dst=/app/dist,readonly")
+            root="$pilot"
+            prefix=/assets
+          fi
+          printf 'Testing %s delivery\n' "$variant"
+          docker run --detach "${mount_args[@]}" \
             --name "$container" \
             --publish 127.0.0.1:18080:8080 \
             --health-interval=2s \
@@ -278,19 +294,42 @@ jobs:
           check_status() {
             path="$1"
             expected="$2"
-            actual="$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:18080${path}")"
+            actual="$(curl -sS --max-time 10 -D "$RUNNER_TEMP/response.headers" -o "$RUNNER_TEMP/response.body" -w '%{http_code}' "http://127.0.0.1:18080${path}")"
             printf '%s: expected %s, received %s\n' "$path" "$expected" "$actual"
             if [ "$actual" != "$expected" ]; then docker logs "$container"; return 1; fi
           }
           check_status /healthz 200
-          check_status / 200
-          check_status /404.html 200
-          check_status /impressum 200
-          check_status /datenschutz 200
-          check_status /missing 404
-          css_href="$(curl --fail --silent http://127.0.0.1:18080/ | grep -oE 'href="/_blood/site\.[a-f0-9]+\.css"' | head -1 | cut -d '"' -f 2)"
+          for route in / /404.html /impressum /datenschutz /missing; do
+            case "$route" in
+              /) file=index.html ;;
+              /404.html|/missing) file=404.html ;;
+              *) file="${route#/}/index.html" ;;
+            esac
+            status=200
+            if [ "$route" = /missing ]; then status=404; fi
+            check_status "$route" "$status"
+            cmp "$root/$file" "$RUNNER_TEMP/response.body"
+            if grep -qi 'Cache-Control:.*immutable' "$RUNNER_TEMP/response.headers"; then exit 1; fi
+          done
+          check_asset() {
+            check_status "$1" 200
+            cmp "$root$1" "$RUNNER_TEMP/response.body"
+            if ! grep -i '^Cache-Control: public, max-age=31536000, immutable' "$RUNNER_TEMP/response.headers"; then
+              if [ "$variant" != pilot ] || [ "$1" != "$css_href" ]; then return 1; fi
+              echo "::warning::Pilot CSS $1 lacks immutable caching; renderer cutover blocked"
+            fi
+            grep -iF "Content-Type: $2" "$RUNNER_TEMP/response.headers"
+          }
+          css_href="$(grep -oE "href=\"${prefix}/site\.[a-f0-9]+\.css\"" "$root/index.html" | head -1 | cut -d '"' -f 2)"
           test -n "$css_href"
-          check_status "$css_href" 200
+          check_asset "$css_href" text/css
+          cmp dist/_blood/site.*.css "$root$css_href"
+          grep -oE '/fonts/[a-zA-Z0-9_-]+\.woff2' "$root$css_href" | sort -u > "$RUNNER_TEMP/fonts.list"
+          test -s "$RUNNER_TEMP/fonts.list"
+          while read -r font; do
+            check_asset "$font" font/woff2
+          done < "$RUNNER_TEMP/fonts.list"
+          ); done
 
       - name: Upload UI verification artifacts on failure
         if: failure()
