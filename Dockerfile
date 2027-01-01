@@ -35,6 +35,7 @@ WORKDIR /app
 
 COPY --from=builder /out/site-server /app/site-server
 COPY --from=builder /app/dist /app/dist
+RUN chmod -R a+rX /app/dist && chmod a+rx /app/site-server
 
 USER 65532:65532
 EXPOSE 8080

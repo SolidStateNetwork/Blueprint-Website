@@ -280,7 +280,7 @@ jobs:
             expected="$2"
             actual="$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:18080${path}")"
             printf '%s: expected %s, received %s\n' "$path" "$expected" "$actual"
-            test "$actual" = "$expected"
+            if [ "$actual" != "$expected" ]; then docker logs "$container"; return 1; fi
           }
           check_status /healthz 200
           check_status / 200
