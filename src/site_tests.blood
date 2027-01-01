@@ -4,7 +4,13 @@
 namespace site
 
 fn sample_config(register: str) -> Config {
+    contact_fixture(register, "", "")
+}
+
+priv fn contact_fixture(register: str, endpoint: str, map_url: str) -> Config {
     Config {
+        formEndpoint: endpoint.clone(),
+        mapEmbedUrl: map_url.clone(),
         brandName: "Muster & Co <Test>",
         brandMark: "MC",
         tagline: "Klare Lösungen.",
@@ -101,11 +107,44 @@ test "switches contact copy between Sie and Du registers" {
     assert informal.contains("Schreib uns direkt")
 }
 
+test "contact defaults and whitespace leave both optional features disabled" {
+    for cfg in [sample_config("Sie"), contact_fixture("Du", "  ", "  ")] {
+        let out = render_contact_section(cfg, "kontakt")
+        assert out.contains("mailto:kontakt@muster.example")
+        assert !out.contains("<form")
+        assert !out.contains("<iframe")
+    }
+}
+
+test "a configured contact form posts without enabling the map" {
+    let out = render_contact_section(contact_fixture("Du", "/contact", ""), "kontakt")
+    assert out.contains("method=\"POST\"")
+    assert out.contains("action=\"/contact\"")
+    assert out.contains("Deine E-Mail-Adresse")
+    assert out.contains("name=\"website_url\"")
+    assert out.contains("name=\"privacy_accepted\" value=\"true\" required")
+    assert out.contains("href=\"/datenschutz\"")
+    assert !out.contains("<iframe")
+    assert !out.contains("<script")
+}
+
 test "zero-JS 2-click consent embed blocks iframe src until click" {
     let embed = render_consent_embed(sample_config("Sie"), ConsentEmbed { frame_id: "map", src: "https://example.org/embed", title: "Karte", provider_name: "OpenMap" })
     assert embed.contains("<details")
     assert embed.contains("src=\"about:blank\"")
     assert embed.contains("target=\"consent-frame-map\"")
+}
+
+test "the provider URL occurs only on the explicit load link, not the initial frame" {
+    let out = render_contact_section(contact_fixture("Sie", "", "https://example.org/embed"), "kontakt")
+    assert !out.contains("<form")
+    assert out.contains("<details")
+    assert !out.contains("<details open")
+    assert out.contains("</summary>")
+    assert out.contains("href=\"https://example.org/embed\" target=\"consent-frame-kontakt-map\"")
+    assert out.split("https://example.org/embed").len() == 2u64
+    assert out.contains("<iframe name=\"consent-frame-kontakt-map\" src=\"about:blank\"")
+    assert !out.contains("<script")
 }
 
 test "Pure-Blood stylesheet tokens meet WCAG 2.1 AA across all 6 surfaces in Light and Dark mode" {

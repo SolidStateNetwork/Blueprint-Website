@@ -156,6 +156,10 @@ jobs:
 
               def handle_starttag(self, tag, attributes):
                   attrs = dict(attributes)
+                  if tag in ("form", "iframe", "embed", "object", "video", "audio"):
+                      raise SystemExit(f"unexpected optional component in starter: {tag}")
+                  if tag == "script" and (attrs.get("type") != "application/ld+json" or "src" in attrs):
+                      raise SystemExit("unexpected executable or external script in starter")
                   if tag == "head":
                       self.in_head = True
                   elif tag == "body":
