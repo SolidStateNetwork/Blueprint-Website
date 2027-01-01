@@ -8,6 +8,7 @@ ENV BLOOD_SHA256=6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    git \
     clang \
     lld \
     && rm -rf /var/lib/apt/lists/* \
