@@ -81,7 +81,7 @@ pub fn pilot_add_page(mut site: web.build.Site, page: PilotPage, body: (mut web.
         more,
         noindex: false,
     }
-    site.add_page(page.route, head, body)
+    site.add_page(page.route, head, web.build.PageOptions { in_sitemap: !page.noindex }, body)
 }
 
 pub fn pilot_header(mut v: web.View<()>) {
