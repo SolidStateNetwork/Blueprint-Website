@@ -259,16 +259,22 @@ jobs:
             --health-timeout=3s \
             --health-retries=10 \
             "$image"
+          ready=0
           for attempt in $(seq 1 45); do
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container" 2>/dev/null || true)"
-            if [ "$health" = healthy ]; then break; fi
+            printf 'container health attempt %s: %s\n' "$attempt" "$health"
+            if [ "$health" = healthy ]; then ready=1; break; fi
             if [ "$health" = unhealthy ] || [ "$health" = missing ]; then
               docker logs "$container"
               exit 1
             fi
             sleep 1
           done
-          test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy
+          if [ "$ready" -ne 1 ]; then
+            docker logs "$container"
+            docker inspect --format '{{json .State.Health}}' "$container"
+            exit 1
+          fi
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/healthz)" = 200
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/)" = 200
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/404.html)" = 200
