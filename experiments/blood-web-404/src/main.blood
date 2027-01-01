@@ -48,6 +48,10 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let baseline = if args.is_empty() { "dist" } else { args[0].clone() }
         try {
+            if !args.is_empty() && args[0] == "--media-probe" {
+                std.sys.Stdio.write_out(media_probe())?
+                return 0u8
+            }
             let escape_only = args.len() > 1u64 && args[1] == "--escape-probe"
             let report = build_probe(baseline, escape_only)?
             std.sys.Stdio.write_out(report.format_table())?

@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 SolidStateNetwork
+
+namespace blueprint_pilot
+
+priv struct ProbeSize {
+    pub width: str = "16"
+    pub height: str = "9"
+}
+
+priv fn probe_image(mut v: web.View<()>, src: str, alt: str, size: ProbeSize, cls: str, eager: bool, priority: bool) {
+    v.tag("img") { v =>
+        v.attr("src", src)
+        v.attr("alt", alt)
+        if alt.is_empty() && cls == "site-media-layer" { v.attr("aria-hidden", "true") }
+        v.attr("width", size.width)
+        v.attr("height", size.height)
+        v.attr("loading", if eager { "eager" } else { "lazy" })
+        v.attr("decoding", if eager { "sync" } else { "async" })
+        if priority { v.attr("fetchpriority", "high") }
+        v.attr("class", cls)
+    }
+}
+
+priv fn probe_layers(mut v: web.View<()>, sources: Vec<str>, description: str) {
+    v.cls("figure", "site-media-stage") { v =>
+        for idx in 0..sources.len() {
+            let alt = if idx == 0 { description.clone() } else { "" }
+            probe_image(mut v, sources[idx].clone(), alt, ProbeSize {}, "site-media-layer", true, idx == 0)
+        }
+    }
+}
+
+priv fn probe_video(mut v: web.View<()>, src: str, poster: str, label: str, size: ProbeSize) {
+    v.cls("figure", "site-media-stage") { v =>
+        v.tag("video") { v =>
+            v.attr("src", src)
+            v.attr("poster", poster)
+            v.attr("width", size.width)
+            v.attr("height", size.height)
+            v.attr("autoplay", "")
+            v.attr("muted", "")
+            v.attr("loop", "")
+            v.attr("playsinline", "")
+            v.attr("preload", "metadata")
+            v.attr("aria-label", label)
+            v.attr("data-reduced-motion-video", "")
+            v.attr("class", "site-media-fill site-media-video-has-poster")
+        }
+        probe_image(mut v, poster, label, size, "site-media-fill site-media-poster", false, false)
+    }
+}
+
+pub fn media_probe() -> str {
+    web.render_html { v =>
+        v.cls("figure", "site-media-stage") { v =>
+            probe_image(mut v, "/hero.webp", "A & B", ProbeSize { width: "800", height: "600" }, "site-media-fill", true, true)
+        }
+        probe_layers(mut v, ["/base.webp", "/overlay.webp"], "Plan")
+        probe_video(mut v, "/demo.mp4", "/cover.webp", "Demo", ProbeSize {})
+    }
+}

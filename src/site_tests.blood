@@ -128,6 +128,39 @@ test "a configured contact form posts without enabling the map" {
     assert !out.contains("<script")
 }
 
+test "priority image preserves dimensions and escapes alternative text" {
+    let b = html.Buffer.with_capacity(512)
+    write_media_image(mut b, "/hero.webp", "A & B", MediaOptions { width: 800, height: 600, priority: true })
+    let out = b.finish().into_str()
+    assert !out.contains("style=")
+    assert out.contains("src=\"/hero.webp\" alt=\"A &amp; B\" width=\"800\" height=\"600\"")
+    assert out.contains("loading=\"eager\" decoding=\"sync\" fetchpriority=\"high\"")
+}
+
+test "only the base layer inherits the description and high priority" {
+    let b = html.Buffer.with_capacity(512)
+    write_media_layers(mut b, [MediaLayer { src: "/base.webp" }, MediaLayer { src: "/overlay.webp" }], "Plan", MediaOptions { priority: true })
+    let out = b.finish().into_str()
+    assert out.contains("src=\"/base.webp\" alt=\"Plan\"")
+    assert out.contains("src=\"/overlay.webp\" alt=\"\" aria-hidden=\"true\"")
+    assert out.split("fetchpriority=\"high\"").len() == 2u64
+}
+
+test "only a configured poster emits a reduced motion fallback image" {
+    for poster in ["/cover.webp", ""] {
+        let b = html.Buffer.with_capacity(512)
+        write_media_video(mut b, "/demo.mp4", poster, "Demo", MediaOptions {})
+        let out = b.finish().into_str()
+        assert out.contains("data-reduced-motion-video")
+        assert out.contains("<img") == !poster.is_empty()
+        assert out.contains("site-media-video-has-poster") == !poster.is_empty()
+        if !poster.is_empty() {
+            assert out.contains("poster=\"/cover.webp\"")
+            assert out.contains("<img src=\"/cover.webp\" alt=\"Demo\"")
+        }
+    }
+}
+
 test "zero-JS 2-click consent embed blocks iframe src until click" {
     let embed = render_consent_embed(sample_config("Sie"), ConsentEmbed { frame_id: "map", src: "https://example.org/embed", title: "Karte", provider_name: "OpenMap" })
     assert embed.contains("<details")

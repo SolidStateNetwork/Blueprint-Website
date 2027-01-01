@@ -152,6 +152,7 @@ priv fn contact_legal_footer_rules() -> Vec<CssRule> {
         rule(".site-media-stage", [decl("position", "relative"), decl("overflow", "hidden"), decl("border-radius", TOK_RADIUS_MD), decl("border", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE_MUTED)]),
         rule(".site-media-fill", [decl("width", "100%"), decl("height", "100%"), decl("object-fit", "cover"), decl("display", "block")]),
         rule(".site-media-layer", [decl("position", "absolute"), decl("inset", "0"), decl("width", "100%"), decl("height", "100%"), decl("object-fit", "contain")]),
+        rule(".site-media-stage > :first-child, .site-media-stage > .site-media-poster", [decl("position", "static"), decl("height", "auto")]),
         rule(".site-media-poster", [decl("display", "none")]),
         rule(".site-footer", [decl("border-top", "1px solid var(--site-border)"), decl("background-color", TOK_SURFACE)]),
         rule(".site-footer-inner", [decl("display", "flex"), decl("flex-direction", "column"), decl("gap", "0.75rem"), decl("padding-block", "2rem"), decl("font-size", "0.875rem"), decl("color", TOK_INK_MUTED)]),

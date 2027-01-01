@@ -91,6 +91,41 @@ jobs:
           blood lint
           blood build blueprint_pilot.main -o ../../test-results/blood-web-404-build
           cd ../..
+          blood build site.main -o test-results/media-baseline
+          ./test-results/media-baseline --media-probe > test-results/media-active.html
+          ./test-results/blood-web-404-build --media-probe > test-results/media-pilot.html
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class MediaFragment(HTMLParser):
+              def __init__(self, path):
+                  super().__init__()
+                  self.events = []
+                  self.feed(Path(path).read_text(encoding='utf-8'))
+                  self.close()
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'video':
+                      flags = {'autoplay', 'muted', 'loop', 'playsinline'}
+                      attrs = [(k, '' if k in flags and v is None else v) for k, v in attrs]
+                  self.events.append(('start', tag, sorted(attrs)))
+
+              def handle_endtag(self, tag):
+                  self.events.append(('end', tag))
+
+              def handle_data(self, data):
+                  self.events.append(('text', data))
+
+          active = MediaFragment('test-results/media-active.html').events
+          pilot = MediaFragment('test-results/media-pilot.html').events
+          tags = [event[1] for event in active if event[0] == 'start']
+          if tags != ['figure', 'img', 'figure', 'img', 'img', 'figure', 'video', 'img']:
+              raise SystemExit(f'Unexpected baseline media fixture: {tags}')
+          if active != pilot:
+              raise SystemExit(f'Media mismatch: active={active!r} pilot={pilot!r}')
+          print('MEDIA_PROBE_PARITY=True figures=3 images=4 videos=1')
+          PY
           ./test-results/blood-web-404-build dist | tee test-results/blood-web-404-report.txt
           test -s test-results/blood-web-404/404.html
           test -s test-results/blood-web-404/index.html

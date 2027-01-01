@@ -29,7 +29,6 @@ pub fn write_media_image(mut b: html.Buffer, src: str, alt: str, options: MediaO
     let h_str = u64_dec(options.height)
     b.element_with("figure", { t =>
         t.attr("class", "site-media-stage")
-        t.attr("style", "aspect-ratio: $w_str / $h_str;")
     }) { fig =>
         fig.void_element_with("img", { t =>
             t.attr("src", safe_url(src))
@@ -52,7 +51,6 @@ pub fn write_media_layers(mut b: html.Buffer, layers: Vec<MediaLayer>, fallback_
     let h_str = u64_dec(options.height)
     b.element_with("figure", { t =>
         t.attr("class", "site-media-stage")
-        t.attr("style", "aspect-ratio: $w_str / $h_str;")
     }) { fig =>
         for idx in 0..layers.len() {
             let layer = layers[idx].clone()
@@ -80,7 +78,6 @@ pub fn write_media_video(mut b: html.Buffer, video_src: str, poster_src: str, al
     let h_str = u64_dec(options.height)
     b.element_with("figure", { t =>
         t.attr("class", "site-media-stage")
-        t.attr("style", "aspect-ratio: $w_str / $h_str;")
     }) { fig =>
         fig.element_with("video", { t =>
             t.attr("src", safe_url(video_src))
