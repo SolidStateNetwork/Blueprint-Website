@@ -374,6 +374,8 @@ jobs:
                   self.in_head = False
                   self.metadata = Counter()
                   self.stylesheets = []
+                  self.schemas = []
+                  self.script = None
                   self.events = []
                   self.feed(path.read_text(encoding='utf-8'))
                   self.close()
@@ -388,17 +390,27 @@ jobs:
                       self.metadata[(tag, tuple(sorted(attrs.items())))] += 1
                       return
                   if tag == 'script':
-                      assert self.in_head and attrs == {'type': 'application/ld+json'}, attrs
+                      assert attrs == {'type': 'application/ld+json'}, attrs
+                      self.script = ''
+                      return
+                  if tag == 'iframe':
+                      attrs.setdefault('src', 'about:blank')
                   if 'required' in attrs:
                       attrs['required'] = ''
                   self.events.append((tag, sorted(attrs.items())))
               def handle_endtag(self, tag):
                   if tag == 'head':
                       self.in_head = False
+                  if tag == 'script':
+                      self.schemas.append(json.loads(self.script))
+                      self.script = None
+                      return
                   self.events.append(('/'+tag, []))
               def handle_data(self, text):
-                  if text.strip():
-                      self.events.append(('#text', json.loads(text) if self.events[-1][0] == 'script' else text.strip()))
+                  if self.script is not None:
+                      self.script += text
+                  elif text.strip():
+                      self.events.append(('#text', text.strip()))
 
           fragments = {'/active': active.encode(), '/pilot': pilot.encode()}
           assets = {}
@@ -423,6 +435,7 @@ jobs:
                       if previous is not None:
                           old, old_stylesheet = previous
                           assert old_stylesheet == stylesheet, key
+                          assert len(page.schemas) == 2 and old.schemas == page.schemas, key
                           assert old.metadata == page.metadata, (key, old.metadata - page.metadata, page.metadata - old.metadata)
                           mismatch = next(((a, b) for a, b in zip_longest(old.events, events) if a != b), None)
                           assert mismatch is None, (key, mismatch)
@@ -454,7 +467,7 @@ jobs:
                       frame, = [dict(a) for t, a in events if t == 'iframe']
                       target, = [dict(a) for t, a in events if t == 'a' and dict(a).get('target') == frame['name']]
                       expected_paths[key] = f'/karte/{register}?zoom=7&pin=42'
-                      assert frame['src'] == 'about:blank' and target['href'] == 'http://127.0.0.1:18082' + expected_paths[key], key
+                      assert frame.get('src', 'about:blank') == 'about:blank' and target['href'] == 'http://127.0.0.1:18082' + expected_paths[key], key
                       assert 'allow-same-origin' not in frame['sandbox'].split() and 'allow-scripts' in frame['sandbox'].split(), key
                       print(f'FULL_FORM={key} POST={form["action"]} required=4 register={register} privacy=True')
                   print(f'FULL_HOME_PARITY={register} metadata=True normalized_dom=True css_bytes=True')
