@@ -17,6 +17,10 @@ concurrency:
 jobs:
   verify:
     name: Pure-Blood Build, Governance & blood-browser WCAG 2.1 AA
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [candidate, restored]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -76,6 +80,13 @@ jobs:
           blood-browser version
           test -z "$(git ls-files '*.css' '*.sh' '*.js' '*.mjs' '*.py' '*.rs' '*.go' '*.conf')"
 
+      - name: Restore the previous renderer for the full gate suite
+        if: matrix.renderer == 'restored'
+        run: |
+          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          git diff --exit-code 8314427 HEAD -- src package.lock workspace.blood
+          echo "FULL_REVERT_HEAD=$(git rev-parse HEAD)"
+
       - name: Fetch, Check, Lint & Build Blood workspace
         run: |
           blood pkg fetch
@@ -88,8 +99,8 @@ jobs:
         run: |
           set -euo pipefail
           base=8314427786170b9640e7c75de569a1ccc40ad83d
-          candidate=34d029c6f4ce02b5a85cd9e070dc2804004051e2
-          git diff --exit-code "$candidate" HEAD -- src package.lock workspace.blood
+          candidate=de95ddbcfc00e5de3383f0176cb3be322799c1c1
+
           wt="$RUNNER_TEMP/m3-revert"
           mkdir -p test-results
           git worktree add --detach "$wt" "$base"
@@ -100,11 +111,12 @@ jobs:
           manifest test-results/baseline | tee test-results/baseline.sha256
           sha256sum test-results/baseline.sha256
           echo "BASELINE=$base"
-          if git diff --quiet "$base" "$candidate" -- src/main.blood; then
+          if git diff --quiet "$base" HEAD -- src/main.blood; then
             diff -qr test-results/baseline dist
             echo 'BASELINE_MATCH=True'
             exit 0
           fi
+          git diff --exit-code "$candidate" HEAD -- src package.lock workspace.blood
           git diff --exit-code "$base" "$candidate^" -- src package.lock workspace.blood
           git -C "$wt" checkout --detach "$candidate"
           grep -F 'web.build.Site.new' "$wt/src/main.blood"
@@ -640,6 +652,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ui-verify-shots
+          name: ui-verify-shots-${{ matrix.renderer }}
           path: test-results/shots/
           if-no-files-found: ignore
