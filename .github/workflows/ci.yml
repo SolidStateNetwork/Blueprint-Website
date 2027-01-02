@@ -88,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           base=8314427786170b9640e7c75de569a1ccc40ad83d
-          candidate=9cdd51374fb6138da15ae954b979da5dbe07f347
+          candidate=34d029c6f4ce02b5a85cd9e070dc2804004051e2
           git diff --exit-code "$candidate" HEAD -- src package.lock workspace.blood
           wt="$RUNNER_TEMP/m3-revert"
           mkdir -p test-results
