@@ -538,6 +538,96 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:8765${css_href}")" = 200
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8765/missing)" = 404
 
+      - name: Compare all four root routes with alternate client and FAQ data
+        if: matrix.renderer == 'candidate'
+        run: |
+          set -euo pipefail
+          trial="$RUNNER_TEMP/client-fixture"
+          git worktree add --detach "$trial" HEAD
+          trap 'git worktree remove --force "$trial"' EXIT
+          cd "$trial"
+          mkdir -p test-results
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          config = Path('src/data/site_data.blood')
+          text = config.read_text()
+          for key, value in dict(brandName='Nord & Süd', brandMark='NS', tagline='Werkstatt <Plan>',
+                                 defaultDescription='Präzision & Service', domain='https://werk.test/',
+                                 locale='en-US', ogImage='/bild.png', contactEmail='post@werk.test',
+                                 ctaLabel='Termin buchen', ctaHref='/#termin', companyName='Nord GmbH',
+                                 street='Markt 42', postalCodeAndCity='12345 Bremen', country='Testland',
+                                 representative='Alex Muster', phone='+49 421 555123', vatId='DE123456789').items():
+              text, count = re.subn(r'\b'+key+r': "[^"]*"', f'{key}: "{value}"', text)
+              assert count == 1, key
+          start, end = text.index('navigation: ['), text.index('legal: LegalInfo')
+          config.write_text(text[:start]+'navigation: [NavItem { label: "Atelier", href: "/#atelier" }],\n        '+text[end:])
+          faq = Path('src/data/faq_data.blood')
+          faq.write_text(faq.read_text().split('    [')[0]+'''    [
+                  FaqEntry { id: "last", question: "Why?", answer: "Safe </script> & visible", order: 20, locale: "en-US" },
+                  FaqEntry { id: "hidden", question: "Fremdsprache?", answer: "Ausgeblendet", order: 0, locale: "de-DE" },
+                  FaqEntry { id: "first", question: "A & B?", answer: "First reply", order: 10, locale: "en-US" },
+              ]
+          }
+          ''')
+          PY
+          blood pkg fetch
+          blood build site.main -o test-results/client-build
+          ./test-results/client-build --legacy-baseline
+          ./test-results/client-build dist
+          python3 - <<'PY'
+          import json
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from collections import Counter
+          class Page(HTMLParser):
+              def __init__(self, path):
+                  super().__init__()
+                  self.tags, self.content, self.ld = [], [], []
+                  self.script = None
+                  self.feed(path.read_text())
+                  self.close()
+                  assert self.script is None
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == 'script':
+                      assert a == {'type':'application/ld+json'}
+                      self.script = ''
+                  elif tag in ('meta','html','link','a') and a.get('rel') != 'stylesheet':
+                      self.tags.append((tag, tuple(sorted(a.items()))))
+              def handle_endtag(self, tag):
+                  if tag == 'script':
+                      self.ld.append(json.loads(self.script))
+                      self.script = None
+              def handle_data(self, data):
+                  if self.script is not None: self.script += data
+                  elif data.strip(): self.content.append(data.strip())
+          for route in ['index.html','impressum/index.html','datenschutz/index.html','404.html']:
+              old, new = [Page(Path(root, route)) for root in ['test-results/legacy-baseline','dist']]
+              assert Counter(old.tags) == Counter(new.tags), (route,Counter(old.tags)-Counter(new.tags),Counter(new.tags)-Counter(old.tags))
+              assert old.content == new.content, (route, list(zip(old.content,new.content))[:45])
+              assert old.ld == new.ld, (route, old.ld, new.ld)
+              text = ' '.join(new.content)
+              assert all(x in text for x in ['Nord & Süd','NS','Atelier','Termin buchen'])
+              assert '[Firmenname]' not in text and 'Fremdsprache?' not in text
+              meta = {a.get('property',a.get('name')):a.get('content') for t,attrs in new.tags if t=='meta' for a in [dict(attrs)]}
+              assert meta['og:locale']=='en_US' and meta['og:image']=='https://werk.test/bild.png'
+              assert meta['og:url']=='https://werk.test/'+route.replace('index.html','').rstrip('/').removesuffix('.html')
+              if route == 'index.html':
+                  assert 'Werkstatt <Plan>' in text and meta['description']=='Präzision & Service'
+                  graph, faq = new.ld
+                  org, website = graph['@graph']
+                  assert org['email']=='post@werk.test' and website['inLanguage']=='en-US'
+                  assert faq['@type']=='FAQPage' and [q['name'] for q in faq['mainEntity']]==['A & B?', 'Why?']
+                  assert text.index('A & B?') < text.index('Why?') and 'Safe </script> & visible' in text
+                  assert faq['mainEntity'][1]['acceptedAnswer']['text']=='Safe </script> & visible'
+              else:
+                  assert not new.ld and meta['robots']=='noindex, follow'
+                  if route != '404.html':
+                      assert all(x in text for x in ['Nord GmbH','Markt 42','12345 Bremen','Testland','post@werk.test'])
+              print(f'CLIENT_PARITY={route} content=True metadata=True jsonld={len(new.ld)}')
+          PY
+
       - name: Run SSN Governance, Tokens, Seam, Routing, Security, Board & UX Gates
         run: |
           blood run ssn.verify.main
