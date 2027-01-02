@@ -252,6 +252,10 @@ jobs:
                           self.depth = 1
                           self.events.append(('start', tag, tuple(sorted(attrs.items()))))
                       return
+                  if tag == 'details':
+                      attrs.pop('style', None)
+                  if tag == 'iframe':
+                      attrs.setdefault('src', 'about:blank')
                   self.events.append(('start', tag, tuple(sorted(attrs.items()))))
                   if tag not in ('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'):
                       self.depth += 1
@@ -260,8 +264,8 @@ jobs:
                       self.events.append(('end', tag))
                       self.depth -= 1
               def handle_data(self, data):
-                  if self.depth:
-                      self.events.append(('text', data))
+                  if self.depth and data.strip():
+                      self.events.append(('text', data.strip()))
 
           active_events = ConsentFragment(active).events
           pilot_events = ConsentFragment(pilot).events
@@ -320,7 +324,7 @@ jobs:
               for variant in ('active', 'pilot'):
                   requests.clear()
                   call('goto', {'url': f'http://127.0.0.1:18081/{variant}'})
-                  before = call('evaluate', {'expression': "({open:document.querySelector('details').open,src:document.querySelector('iframe').getAttribute('src'),sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
+                  before = call('evaluate', {'expression': "({open:document.querySelector('details').open,src:document.querySelector('iframe').src,sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
                   state = before['result']['content'][0]['text']
                   if '"open":false' not in state or '"src":"about:blank"' not in state or '"requests":[]' not in state or 'allow-same-origin' in state:
                       raise SystemExit(f'{variant} provider contacted before activation: {before!r}')

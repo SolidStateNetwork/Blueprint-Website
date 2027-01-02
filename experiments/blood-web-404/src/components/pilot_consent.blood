@@ -8,7 +8,6 @@ priv fn consent_embed(mut v: web.View<()>, provider: str, src: str, title: str) 
     let safe_src = if web.is_safe_url(src) { src } else { "about:invalid" }
     v.details(class: "site-consent-stage") { v =>
         v.attr("data-consent-embed", "")
-        v.attr("style", "aspect-ratio: 16 / 9;")
         v.tag("summary") { v =>
             v.attr("class", "site-consent-inner")
             v.p(class: "site-eyebrow") { v => v.text(provider) }
