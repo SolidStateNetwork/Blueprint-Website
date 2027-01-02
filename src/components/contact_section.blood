@@ -129,6 +129,21 @@ priv fn write_contact_form(mut b: html.Buffer, cfg: Config, id: str, du: bool) {
     }
 }
 
+/// Emits only the optional form for the isolated renderer comparison.
+pub fn form_probe() -> str {
+    let b = html.Buffer.with_capacity(6144)
+    for register in ["Sie", "Du"] {
+        let cfg = default_site_config()
+        cfg.addressRegister = register.clone()
+        cfg.formEndpoint = "/contact?source=demo&subject=A%22B"
+        write_contact_form(mut b, cfg, "kontakt-$register", is_informal(cfg))
+    }
+    let invalid = default_site_config()
+    invalid.formEndpoint = "javascript:alert(1)"
+    write_contact_form(mut b, invalid, "invalid", false)
+    b.finish().into_str()
+}
+
 /// Renders the contact section to an owned HTML string.
 priv fn render_contact_section(cfg: Config, id: str) -> str {
     let b = html.Buffer.with_capacity(1536)

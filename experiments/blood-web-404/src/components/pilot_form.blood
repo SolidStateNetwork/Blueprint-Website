@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 SolidStateNetwork
+
+namespace blueprint_pilot
+
+priv fn form_label(mut v: web.View<()>, id: str, label: str) {
+    v.tag("label") { v =>
+        v.attr("for", id)
+        v.attr("class", "site-label")
+        v.text(label)
+    }
+}
+
+priv fn form_field(mut v: web.View<()>, prefix: str, email: bool, label: str) {
+    let name = if email { "email" } else { "name" }
+    let kind = if email { "email" } else { "text" }
+    let id = "$prefix-$name"
+    v.div { v =>
+        form_label(mut v, id, label)
+        v.tag("input") { v =>
+            v.attr("id", id)
+            v.attr("name", name)
+            v.attr("type", kind)
+            v.attr("required", "")
+            v.attr("autocomplete", name)
+            v.attr("class", "site-input")
+        }
+    }
+}
+
+priv fn pilot_form(mut v: web.View<()>, id: str, du: bool, endpoint: str) {
+    let action = if web.is_safe_url(endpoint) { endpoint } else { "about:invalid" }
+    v.tag("form") { v =>
+        v.attr("method", "POST")
+        v.attr("action", action)
+        v.attr("data-contact-form", "")
+        v.attr("class", "site-form")
+        v.div(class: "site-honeypot") { v =>
+            v.attr("aria-hidden", "true")
+            v.tag("label") { v =>
+                v.text("Website")
+                v.tag("input") { v =>
+                    v.attr("type", "text")
+                    v.attr("name", "website_url")
+                    v.attr("tabindex", "-1")
+                    v.attr("autocomplete", "off")
+                }
+            }
+        }
+        form_field(mut v, id, false, if du { "Dein Name" } else { "Ihr Name" })
+        form_field(mut v, id, true, if du { "Deine E-Mail-Adresse" } else { "Ihre E-Mail-Adresse" })
+        v.div { v =>
+            form_label(mut v, "$id-message", if du { "Deine Nachricht" } else { "Ihre Nachricht" })
+            v.tag("textarea") { v =>
+                v.attr("id", "$id-message")
+                v.attr("name", "message")
+                v.attr("rows", "4")
+                v.attr("required", "")
+                v.attr("class", "site-textarea")
+            }
+        }
+        v.cls("label", "site-checkbox-row") { v =>
+            v.tag("input") { v =>
+                v.attr("type", "checkbox")
+                v.attr("name", "privacy_accepted")
+                v.attr("value", "true")
+                v.attr("required", "")
+            }
+            v.span { v =>
+                v.text("Ich habe die ")
+                v.link("/datenschutz") { v => v.text("Datenschutzerklärung") }
+                v.text(" gelesen und stimme der Verarbeitung meiner Anfrage zu.")
+            }
+        }
+        v.div(class: "site-actions") { v =>
+            v.tag("button") { v =>
+                v.attr("type", "submit")
+                v.attr("class", "site-btn-primary")
+                v.text("Nachricht senden")
+            }
+        }
+    }
+}
+
+pub fn form_probe() -> str {
+    web.render_html { v =>
+        for register in ["Sie", "Du"] {
+            pilot_form(mut v, "kontakt-$register", register == "Du", "/contact?source=demo&subject=A%22B")
+        }
+        pilot_form(mut v, "invalid", false, "javascript:alert(1)")
+    }
+}

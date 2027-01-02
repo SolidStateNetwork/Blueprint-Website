@@ -126,6 +126,56 @@ jobs:
               raise SystemExit(f'Media mismatch: active={active!r} pilot={pilot!r}')
           print('MEDIA_PROBE_PARITY=True figures=3 images=4 videos=1')
           PY
+          ./test-results/media-baseline --form-probe > test-results/form-active.html
+          ./test-results/blood-web-404-build --form-probe > test-results/form-pilot.html
+          diff -u test-results/form-active.html test-results/form-pilot.html
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class Forms(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'form':
+                      self.forms.append((dict(attrs), [], {}, []))
+                  _, fields, labels, links = self.forms[-1]
+                  if tag in ('input', 'textarea'):
+                      fields.append(dict(attrs))
+                  if tag == 'label' and 'for' in dict(attrs):
+                      self.label = dict(attrs)['for']
+                  if tag == 'a':
+                      links.append(dict(attrs).get('href'))
+
+              def handle_data(self, text):
+                  if self.label:
+                      self.forms[-1][2][self.label] = text
+
+              def handle_endtag(self, tag):
+                  if tag == 'label':
+                      self.label = None
+
+          raw = Path('test-results/form-active.html').read_text(encoding='utf-8')
+          parser = Forms()
+          parser.forms = []
+          parser.label = None
+          parser.feed(raw)
+          parser.close()
+          if len(parser.forms) != 3 or raw.count('action="/contact?source=demo&amp;subject=A%22B"') != 2:
+              raise SystemExit('Unexpected form count or incorrectly escaped action')
+          if 'action' in parser.forms[2][0] or 'javascript:' in raw.lower():
+              raise SystemExit('Unsafe action survived rendering')
+          for register, (form, fields, labels, links) in zip(('Sie', 'Du'), parser.forms):
+              if form.get('method') != 'POST' or form.get('action') != '/contact?source=demo&subject=A%22B':
+                  raise SystemExit(f'{register}: wrong form destination')
+              required = [f for f in fields if 'required' in f]
+              if [f['name'] for f in required] != ['name', 'email', 'message', 'privacy_accepted']:
+                  raise SystemExit(f'{register}: required fields changed')
+              if required[-1].get('type') != 'checkbox' or links != ['/datenschutz']:
+                  raise SystemExit(f'{register}: invalid privacy acknowledgement')
+              expected = ('Ihr Name', 'Ihre E-Mail-Adresse', 'Ihre Nachricht') if register == 'Sie' else ('Dein Name', 'Deine E-Mail-Adresse', 'Deine Nachricht')
+              if tuple(labels.get(f['id']) for f in required[:3]) != expected:
+                  raise SystemExit(f'{register}: missing or incorrect label association')
+          print('FORM_PROBE_PARITY=True registers=Sie,Du required=4 privacy=True escaped_action=True unsafe_action_omitted=True')
+          PY
           ./test-results/blood-web-404-build dist | tee test-results/blood-web-404-report.txt
           test -s test-results/blood-web-404/404.html
           test -s test-results/blood-web-404/index.html
