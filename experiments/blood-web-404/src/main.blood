@@ -48,6 +48,10 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let baseline = if args.is_empty() { "dist" } else { args[0].clone() }
         try {
+            if !args.is_empty() && args[0] == "--consent-probe" {
+                std.sys.Stdio.write_out(consent_probe())?
+                return 0u8
+            }
             if !args.is_empty() && args[0] == "--form-probe" {
                 std.sys.Stdio.write_out(form_probe())?
                 return 0u8

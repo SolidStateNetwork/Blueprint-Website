@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 SolidStateNetwork
+
+namespace blueprint_pilot
+
+priv fn consent_embed(mut v: web.View<()>, provider: str, src: str, title: str) {
+    let target = "consent-frame-kontakt-map"
+    let safe_src = if web.is_safe_url(src) { src } else { "about:invalid" }
+    v.details(class: "site-consent-stage") { v =>
+        v.attr("data-consent-embed", "")
+        v.attr("style", "aspect-ratio: 16 / 9;")
+        v.tag("summary") { v =>
+            v.attr("class", "site-consent-inner")
+            v.p(class: "site-eyebrow") { v => v.text(provider) }
+            v.p(class: "site-card-title") { v => v.text(title) }
+            v.p(class: "site-card-text") { v =>
+                v.text("Beim Laden dieses externen Inhalts von ${provider} werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer")
+                v.link("/datenschutz") { v => v.text("Datenschutzerklärung") }
+                v.text(".")
+            }
+            v.span(class: "site-btn-primary") { v => v.text("Inhalt freigeben") }
+        }
+        v.div(class: "site-consent-inner") { v =>
+            v.link(safe_src, class: "site-btn-primary") { v =>
+                v.attr("target", target)
+                v.text("Externen Inhalt von ${provider} laden")
+            }
+            v.tag("iframe") { v =>
+                v.attr("name", target)
+                v.attr("src", "about:blank")
+                v.attr("title", title)
+                v.attr("allow", "fullscreen")
+                v.attr("loading", "lazy")
+                v.attr("referrerpolicy", "strict-origin-when-cross-origin")
+                v.attr("sandbox", "allow-scripts allow-forms allow-popups")
+                v.attr("class", "site-consent-iframe")
+            }
+        }
+    }
+}
+
+pub fn consent_probe() -> str {
+    web.render_html { v =>
+        consent_embed(mut v, "LoopbackProvider", "http://127.0.0.1:18082/provider", "Standortkarte")
+    }
+}
