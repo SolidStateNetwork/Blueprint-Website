@@ -106,7 +106,7 @@ jobs:
             echo 'BASELINE_MATCH=True'
             exit 0
           fi
-          git merge-base --is-ancestor "$base" "$candidate"
+          git diff --exit-code "$base" "$candidate^" -- src package.lock workspace.blood
           git -C "$wt" checkout --detach "$candidate"
           grep -F 'web.build.Site.new' "$wt/src/main.blood"
           test -s dist/assets/site.*.css
@@ -121,6 +121,11 @@ jobs:
 
       - name: Verify isolated blood-web Tier 0 homepage, /404, and legal routes
         run: |
+          if test -d dist/assets; then
+            reference=test-results/baseline
+          else
+            reference=dist
+          fi
           cd experiments/blood-web-404
           blood pkg fetch
           blood check --all-errors
@@ -171,7 +176,7 @@ jobs:
           active = Path('test-results/media-active.html').read_text(encoding='utf-8')
           pilot = Path('test-results/media-pilot.html').read_text(encoding='utf-8')
           index_html = Path('dist/index.html').read_text(encoding='utf-8')
-          css_path = re.search(r'href="(/_blood/site\.[a-f0-9]+\.css)"', index_html)
+          css_path = re.search(r'href="(/(?:_blood|assets)/site\.[a-f0-9]+\.css)"', index_html)
           if css_path is None:
               raise SystemExit('Could not find active generated stylesheet')
           css = Path('dist', css_path.group(1).lstrip('/')).read_text(encoding='utf-8')
@@ -380,7 +385,7 @@ jobs:
               parent.shutdown()
               provider.shutdown()
           PY
-          ./test-results/blood-web-404-build dist | tee test-results/blood-web-404-report.txt
+          ./test-results/blood-web-404-build "$reference" | tee test-results/blood-web-404-report.txt
           test -s test-results/blood-web-404/404.html
           test -s test-results/blood-web-404/index.html
           test -s test-results/blood-web-404/impressum/index.html
@@ -402,7 +407,7 @@ jobs:
           grep -q 'class="site-section site-section-surface"' test-results/blood-web-404/index.html
           grep -q '<article class="site-card">' test-results/blood-web-404/index.html
           grep -q 'data-contact-card=""' test-results/blood-web-404/index.html
-          ./test-results/blood-web-404-build dist --escape-probe | tee test-results/blood-web-escape-report.txt
+          ./test-results/blood-web-404-build "$reference" --escape-probe | tee test-results/blood-web-escape-report.txt
           test -s test-results/blood-web-escape/escape-probe/index.html
           grep -q 'Escape &lt;script&gt; &amp; &quot;quoted&quot;' test-results/blood-web-escape/escape-probe/index.html
           grep -q 'Description &lt;img src=x onerror=alert(1)&gt; &amp; &quot;quoted&quot;' test-results/blood-web-escape/escape-probe/index.html
@@ -497,6 +502,11 @@ jobs:
                   raise SystemExit(f"semantic parity failed for {route}")
           print("ALL_ROUTES_SEMANTIC_PARITY=True")
           PY
+          if test -d dist/assets; then
+            diff -qr dist test-results/blood-web-404
+            cmp test-results/baseline/_blood/site.*.css dist/assets/site.*.css
+            echo 'ROOT_PILOT_BYTE_PARITY=True'
+          fi
           grep -q '/assets/\*' test-results/blood-web-404/_headers
           css_href="$(grep -oE 'href="/assets/site\.[a-f0-9]+\.css"' test-results/blood-web-404/404.html | head -1 | cut -d '"' -f 2)"
           test -n "$css_href"
@@ -555,6 +565,7 @@ jobs:
           mount_args=()
           root=dist
           prefix=/_blood
+          if test -d dist/assets; then prefix=/assets; fi
           if [ "$variant" = pilot ]; then
             mount_args=(--mount "type=bind,src=$pilot,dst=/app/dist,readonly")
             root="$pilot"
@@ -618,7 +629,7 @@ jobs:
             check_status /assets/site.css 200
             if grep -qi '^Cache-Control:.*immutable' "$RUNNER_TEMP/response.headers"; then exit 1; fi
           fi
-          cmp dist/_blood/site.*.css "$root$css_href"
+          cmp test-results/baseline/_blood/site.*.css "$root$css_href"
           grep -oE '/fonts/[a-zA-Z0-9_-]+\.woff2' "$root$css_href" | sort -u > "$RUNNER_TEMP/fonts.list"
           test -s "$RUNNER_TEMP/fonts.list"
           while read -r font; do
