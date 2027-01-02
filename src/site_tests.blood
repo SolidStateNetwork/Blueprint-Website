@@ -166,6 +166,9 @@ test "zero-JS 2-click consent embed blocks iframe src until click" {
     assert embed.contains("<details")
     assert embed.contains("src=\"about:blank\"")
     assert embed.contains("target=\"consent-frame-map\"")
+    assert !embed.contains("rel=\"noopener")
+    assert embed.contains("sandbox=\"allow-scripts allow-forms allow-popups\"")
+    assert !embed.contains("allow-same-origin")
 }
 
 test "the provider URL occurs only on the explicit load link, not the initial frame" {

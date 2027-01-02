@@ -46,10 +46,9 @@ pub fn write_consent_embed(mut b: html.Buffer, config: Config, embed: ConsentEmb
             inner.element_with("a", { t =>
                 t.attr("href", safe_src)
                 t.attr("target", target_name)
-                t.attr("rel", "noopener noreferrer")
                 t.attr("class", "site-btn-primary")
             }) { a => a.text("Externen Inhalt von ${embed.provider_name} laden") }
-            inner.raw_trusted("<iframe name=\"${esc_attr(target_name)}\" src=\"about:blank\" title=\"${esc_attr(embed.title)}\" allow=\"${esc_attr(perms)}\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-popups\" class=\"site-consent-iframe\"></iframe>")
+            inner.raw_trusted("<iframe name=\"${esc_attr(target_name)}\" src=\"about:blank\" title=\"${esc_attr(embed.title)}\" allow=\"${esc_attr(perms)}\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\" sandbox=\"allow-scripts allow-forms allow-popups\" class=\"site-consent-iframe\"></iframe>")
         }
     }
 }

@@ -75,6 +75,15 @@ pub fn build_site(root: str, out_dir: str) -> u64 needs { std.sys.Fs } fails { s
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if !args.is_empty() && args[0] == "--consent-probe" {
+            let cfg = default_site_config()
+            cfg.mapEmbedUrl = "http://127.0.0.1:18082/provider"
+            cfg.mapEmbedProvider = "LoopbackProvider"
+            let b = html.Buffer.with_capacity(2048)
+            write_contact_section(mut b, cfg, "kontakt")
+            std.sys.Stdio.write_out(b.finish().into_str()) catch { std.sys.IoError { .. } => return 1u8 }
+            return 0u8
+        }
         if !args.is_empty() && args[0] == "--form-probe" {
             std.sys.Stdio.write_out(form_probe()) catch { std.sys.IoError { .. } => return 1u8 }
             return 0u8

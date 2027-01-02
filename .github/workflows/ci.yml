@@ -176,6 +176,81 @@ jobs:
                   raise SystemExit(f'{register}: missing or incorrect label association')
           print('FORM_PROBE_PARITY=True registers=Sie,Du required=4 privacy=True escaped_action=True unsafe_action_omitted=True')
           PY
+          python3 - <<'PY'
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          from pathlib import Path
+          from threading import Thread
+          import json
+          import subprocess
+
+          requests = []
+          class Parent(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = Path('test-results/consent-fragment.html').read_bytes()
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'text/html; charset=utf-8')
+                  self.send_header('Content-Length', str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, *args): pass
+
+          class Provider(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  requests.append(self.path)
+                  body = b"<title>Loopback provider</title><script>window.parent.postMessage('provider-loaded','*')</script>"
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'text/html; charset=utf-8')
+                  self.send_header('Content-Length', str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, *args): pass
+
+          fragment = subprocess.run(['./test-results/media-baseline', '--consent-probe'], check=True, capture_output=True).stdout
+          Path('test-results/consent-fragment.html').write_bytes(fragment)
+          parent = ThreadingHTTPServer(('127.0.0.1', 18081), Parent)
+          provider = ThreadingHTTPServer(('127.0.0.1', 18082), Provider)
+          Thread(target=parent.serve_forever, daemon=True).start()
+          Thread(target=provider.serve_forever, daemon=True).start()
+          browser = subprocess.Popen(['blood-browser', 'mcp', '--allow-origin', 'http://127.0.0.1:18081', '--allow-origin', 'http://127.0.0.1:18082', '--allow-private-networks'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+          next_id = 0
+
+          def send(message):
+              browser.stdin.write(json.dumps(message) + '\n')
+              browser.stdin.flush()
+              return json.loads(browser.stdout.readline())
+
+          def call(name, arguments):
+              global next_id
+              next_id += 1
+              reply = send({'jsonrpc': '2.0', 'id': next_id, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}})
+              if 'error' in reply or reply.get('result', {}).get('isError'):
+                  raise SystemExit(f'blood-browser {name} failed: {reply!r}')
+              return reply
+
+          try:
+              send({'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25', 'capabilities': {}, 'clientInfo': {'name': 'consent-ci', 'version': '1'}}})
+              browser.stdin.write(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) + '\n')
+              browser.stdin.flush()
+              call('goto', {'url': 'http://127.0.0.1:18081/consent-fragment.html'})
+              before = call('evaluate', {'expression': "({open:document.querySelector('details').open,src:document.querySelector('iframe').getAttribute('src'),sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
+              if '"open":false' not in before['result']['content'][0]['text'] or '"src":"about:blank"' not in before['result']['content'][0]['text'] or '"requests":[]' not in before['result']['content'][0]['text'] or 'allow-same-origin' in before['result']['content'][0]['text']:
+                  raise SystemExit(f'Provider contacted before activation: {before!r}')
+              call('press', {'selector': 'details summary', 'key': 'Enter'})
+              opened = call('evaluate', {'expression': "document.querySelector('details').open"})
+              if not opened['result']['content'][0]['text'].endswith('true'):
+                  raise SystemExit(f'Disclosure did not open from Enter: {opened!r}')
+              call('press', {'selector': 'a[target^=consent-frame]', 'key': 'Enter'})
+              call('wait', {'ms': 500})
+              tree = call('tree', {})['result']['content'][0]['text']
+              tabs = call('tabs', {'action': 'list'})['result']['content'][0]['text']
+              if 'Frame 1' not in tree or tabs.count('http://127.0.0.1:') != 1 or requests != ['/provider']:
+                  raise SystemExit(f'Enter did not navigate the named iframe exactly once: tree={tree!r} tabs={tabs!r} requests={requests!r}')
+              print('CONSENT_NETWORK_GATE=True pre_activation_requests=0 summary_enter=True provider_link_enter=True named_frame_navigation=1 provider_requests=1 sandbox_same_origin=False')
+          finally:
+              browser.terminate()
+              parent.shutdown()
+              provider.shutdown()
+          PY
           ./test-results/blood-web-404-build dist | tee test-results/blood-web-404-report.txt
           test -s test-results/blood-web-404/404.html
           test -s test-results/blood-web-404/index.html
