@@ -129,7 +129,7 @@ priv fn home_contact(mut v: web.View<()>, cfg: Config) {
                     pilot_form(mut v, "kontakt", du, cfg.formEndpoint)
                 }
                 if !cfg.mapEmbedUrl.trim().is_empty() {
-                    consent_embed(mut v, cfg.mapEmbedProvider, cfg.mapEmbedUrl, "Standortkarte")
+                    consent_embed(mut v, cfg.mapEmbedProvider, cfg.mapEmbedUrl, "Standortkarte", du)
                 }
             }
         }

@@ -13,14 +13,18 @@ pub struct ConsentEmbed {
     pub allow: str = "fullscreen"
 }
 
+priv fn consent_notice(du: bool, provider: str) -> str {
+    if du {
+        "Beim Laden dieses externen Inhalts von ${provider} werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer"
+    } else {
+        "Beim Laden dieses externen Inhalts von ${provider} werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer"
+    }
+}
+
 /// Writes a zero-JS 2-click DSGVO consent embed using `<details>` + named `<iframe>` target.
 pub fn write_consent_embed(mut b: html.Buffer, config: Config, embed: ConsentEmbed) {
     let du = is_informal(config)
-    let notice = if du {
-        "Beim Laden dieses externen Inhalts von ${embed.provider_name} werden Verbindungsdaten (z. B. deine IP-Adresse) an den Anbieter übermittelt. Details findest du in unserer"
-    } else {
-        "Beim Laden dieses externen Inhalts von ${embed.provider_name} werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer"
-    }
+    let notice = consent_notice(du, embed.provider_name)
     let ratio = if embed.aspect_ratio.is_empty() { "16 / 9" } else { embed.aspect_ratio.clone() }
     let perms = if embed.allow.is_empty() { "fullscreen" } else { embed.allow.clone() }
     let target_name = "consent-frame-${embed.frame_id}"

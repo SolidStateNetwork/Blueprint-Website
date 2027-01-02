@@ -84,7 +84,7 @@ jobs:
         if: matrix.renderer == 'restored'
         run: |
           candidate=$(git log -1 --format=%H -- src)
-          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" bdc677b4c046899a990e27ecbc8841196e4a354f de95ddbcfc00e5de3383f0176cb3be322799c1c1
           git diff --exit-code 8314427 HEAD -- src package.lock workspace.blood
           echo "FULL_REVERT_HEAD=$(git rev-parse HEAD)"
 
@@ -118,18 +118,49 @@ jobs:
             exit 0
           fi
           git diff --exit-code "$candidate" HEAD -- src package.lock workspace.blood
-          git diff --exit-code de95ddbcfc00e5de3383f0176cb3be322799c1c1 "$candidate^" -- src package.lock workspace.blood
+          git diff --exit-code bdc677b4c046899a990e27ecbc8841196e4a354f "$candidate^" -- src package.lock workspace.blood
           git -C "$wt" checkout --detach "$candidate"
           grep -F 'web.build.Site.new' "$wt/src/main.blood"
           test -s dist/assets/site.*.css
           ! cmp -s dist/index.html test-results/baseline/index.html || exit 1
-          git -C "$wt" -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          git -C "$wt" -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" bdc677b4c046899a990e27ecbc8841196e4a354f de95ddbcfc00e5de3383f0176cb3be322799c1c1
           git -C "$wt" diff --exit-code "$base" -- src package.lock workspace.blood
           (cd "$wt" && mv dist "$RUNNER_TEMP/first-build" && blood pkg fetch && blood check --all-errors && blood lint && blood run site.main)
           manifest "$wt/dist" > test-results/restored.sha256
           cmp test-results/baseline.sha256 test-results/restored.sha256
           diff -qr test-results/baseline "$wt/dist"
           echo "RENDERER_REVERT=True candidate=$candidate restored=$(git -C "$wt" rev-parse HEAD) byte_identical=True"
+
+      - name: Build full optional homepages for both renderers and address registers
+        if: matrix.renderer == 'candidate'
+        run: |
+          set -euo pipefail
+          trial="$RUNNER_TEMP/optional-client"
+          git worktree add --detach "$trial" HEAD
+          trap 'git worktree remove --force "$trial"' EXIT
+          cd "$trial"
+          mkdir -p test-results
+          blood pkg fetch
+          for register in Sie Du; do
+            git show HEAD:src/data/site_data.blood > src/data/site_data.blood
+            python3 - "$register" <<'PY'
+            from pathlib import Path
+            import sys
+            register = sys.argv[1]
+            path = Path('src/data/site_data.blood')
+            data = path.read_text()
+            assert data.count('addressRegister: "Sie"') == data.count('formEndpoint: ""') == 1
+            data = data.replace('addressRegister: "Sie"', f'addressRegister: "{register}"')
+            path.write_text(data.replace('formEndpoint: ""', f'''formEndpoint: "/anfrage?via={register}&topic=A%22B",
+                    mapEmbedUrl: "http://127.0.0.1:18082/karte/{register}?zoom=7&pin=42",
+                    mapEmbedProvider: "Atlas & Plan {register}"'''))
+            PY
+            blood build site.main -o "test-results/site-$register"
+            ./test-results/site-"$register" --legacy-baseline
+            ./test-results/site-"$register" dist
+            mv test-results/legacy-baseline "$RUNNER_TEMP/legacy-$register"
+            mv dist "$RUNNER_TEMP/candidate-$register"
+          done
 
       - name: Verify isolated blood-web Tier 0 homepage, /404, and legal routes
         run: |
@@ -324,16 +355,82 @@ jobs:
           pilot_events = ConsentFragment(pilot).events
           if not active_events or active_events != pilot_events:
               raise SystemExit(f'Consent renderer mismatch: active={active_events!r} pilot={pilot_events!r}')
+          import os
+          from pathlib import Path
+          from mimetypes import guess_type
+          from itertools import zip_longest
+
+          class Homepage(HTMLParser):
+              def __init__(self, path):
+                  super().__init__()
+                  self.events = []
+                  self.feed(path.read_text(encoding='utf-8'))
+                  self.close()
+              def handle_starttag(self, tag, attributes):
+                  attrs = dict(attributes)
+                  if tag == 'link' and attrs.get('rel') == 'stylesheet':
+                      attrs['href'] = 'CSS_HASH'
+                  if tag == 'details' and 'data-consent-embed' in attrs:
+                      attrs.pop('style', None)
+                  if tag == 'iframe':
+                      attrs.setdefault('src', 'about:blank')
+                  if 'required' in attrs:
+                      attrs['required'] = ''
+                  self.events.append((tag, sorted(attrs.items())))
+              def handle_endtag(self, tag):
+                  self.events.append(('/'+tag, []))
+              def handle_data(self, text):
+                  if text.strip():
+                      self.events.append(('#text', json.loads(text) if self.events[-1][0]=='script' else text.strip()))
+
           fragments = {'/active': active.encode(), '/pilot': pilot.encode()}
+          assets = {}
+          expected_paths = {key:'/provider' for key in fragments}
+          if Path('dist/assets').is_dir():
+              for register in ('Sie','Du'):
+                  previous = None
+                  for renderer in ('legacy','candidate'):
+                      root = Path(os.environ['RUNNER_TEMP'], f'{renderer}-{register}')
+                      key = f'/{renderer}-{register}/'
+                      fragments[key] = (root/'index.html').read_bytes()
+                      for path in root.rglob('*'):
+                          if path.is_file() and path.suffix in ('.css','.woff2','.svg'):
+                              assets['/'+path.relative_to(root).as_posix()] = path.read_bytes()
+                      events = Homepage(root/'index.html').events
+                      if previous is not None:
+                          mismatch = next(((a,b) for a,b in zip_longest(previous,events) if a!=b),None)
+                          assert mismatch is None, (register, mismatch)
+                      previous = events
+                      text = ' '.join(x for t,x in events if t=='#text' and isinstance(x,str))
+                      tags = [(t,dict(a)) for t,a in events if t!='#text']
+                      def find(tag): return [a for t,a in tags if t==tag]
+                      form, = find('form')
+                      assert form['method']=='POST' and form['action']==f'/anfrage?via={register}&topic=A%22B', (key,form)
+                      fields = find('input') + find('textarea')
+                      required = {a['name']:a for a in fields if 'required' in a}
+                      assert set(required)=={'name','email','message','privacy_accepted'} and len(fields)==5
+                      assert required['email']['type']=='email' and required['privacy_accepted']['type']=='checkbox'
+                      assert any(a.get('name')=='website_url' and a.get('tabindex')=='-1' for a in fields)
+                      labels = {dict(a)['for']:events[i+1][1] for i,(tag,a) in enumerate(events) if tag=='label' and 'for' in dict(a)}
+                      expected = ('Dein Name','Deine E-Mail-Adresse','Deine Nachricht','deine IP-Adresse','findest du') if register=='Du' else ('Ihr Name','Ihre E-Mail-Adresse','Ihre Nachricht','Ihre IP-Adresse','finden Sie')
+                      assert tuple(labels[required[k]['id']] for k in ('name','email','message'))==expected[:3], (key,labels)
+                      assert all(x in text for x in (*expected[3:],f'Atlas & Plan {register}')), key
+                      frame, = find('iframe')
+                      target, = [a for a in find('a') if a.get('target')==frame['name']]
+                      expected_paths[key] = f'/karte/{register}?zoom=7&pin=42'
+                      assert frame['src']=='about:blank' and target['href']=='http://127.0.0.1:18082'+expected_paths[key]
+                      assert 'allow-same-origin' not in frame['sandbox'] and 'allow-scripts' in frame['sandbox']
+                      print(f'FULL_FORM={key} POST={form["action"]} required=4 register={register} privacy=True')
+                  print(f'FULL_HOME_PARITY={register} normalized_dom=True')
           requests = []
           class Parent(BaseHTTPRequestHandler):
               def do_GET(self):
-                  body = fragments.get(self.path)
+                  body = fragments.get(self.path, assets.get(self.path))
                   if body is None:
                       self.send_error(404)
                       return
                   self.send_response(200)
-                  self.send_header('Content-Type', 'text/html; charset=utf-8')
+                  self.send_header('Content-Type', guess_type(self.path)[0] if self.path in assets else 'text/html; charset=utf-8')
                   self.send_header('Content-Length', str(len(body)))
                   self.end_headers()
                   self.wfile.write(body)
@@ -374,23 +471,28 @@ jobs:
               send({'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25', 'capabilities': {}, 'clientInfo': {'name': 'consent-ci', 'version': '1'}}})
               browser.stdin.write(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) + '\n')
               browser.stdin.flush()
-              for variant in ('active', 'pilot'):
+              for variant, expected_path in expected_paths.items():
                   requests.clear()
-                  call('goto', {'url': f'http://127.0.0.1:18081/{variant}'})
-                  before = call('evaluate', {'expression': "({open:document.querySelector('details').open,src:document.querySelector('iframe').getAttribute('src')||'about:blank',sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
+                  call('goto', {'url': f'http://127.0.0.1:18081{variant}'})
+                  call('wait', {'ms': 350})
+                  before = call('evaluate', {'expression': "({open:document.querySelector('details[data-consent-embed]').open,src:document.querySelector('iframe').getAttribute('src')||'about:blank',sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
                   state = before['result']['content'][0]['text']
-                  if '"open":false' not in state or '"src":"about:blank"' not in state or '"requests":[]' not in state or 'allow-same-origin' in state:
+                  if requests or '"open":false' not in state or '"src":"about:blank"' not in state or '"requests":[]' not in state or 'allow-same-origin' in state:
                       raise SystemExit(f'{variant} provider contacted before activation: {before!r}')
-                  call('press', {'selector': 'details summary', 'key': 'Enter'})
-                  opened = call('evaluate', {'expression': "document.querySelector('details').open"})
+                  call('press', {'selector': 'details[data-consent-embed] summary', 'key': 'Enter'})
+                  call('wait', {'ms': 350})
+                  if requests:
+                      raise SystemExit(f'{variant} opening disclosure sent requests: {requests!r}')
+                  opened = call('evaluate', {'expression': "document.querySelector('details[data-consent-embed]').open"})
                   if not opened['result']['content'][0]['text'].endswith('true'):
                       raise SystemExit(f'{variant} disclosure did not open from Enter: {opened!r}')
                   call('press', {'selector': 'a[target^=consent-frame]', 'key': 'Enter'})
                   call('wait', {'ms': 500})
                   tree = call('tree', {})['result']['content'][0]['text']
                   tabs = call('tabs', {'action': 'list'})['result']['content'][0]['text']
-                  if 'Frame 1' not in tree or tabs.count('http://127.0.0.1:') != 1 or requests != ['/provider']:
+                  if 'Frame 1' not in tree or tabs.count('http://127.0.0.1:') != 1 or requests != [expected_path]:
                       raise SystemExit(f'{variant} named-frame activation failed: tree={tree!r} tabs={tabs!r} requests={requests!r}')
+                  print(f'KEYBOARD_MAP={variant} initial=0 disclosure=0 activated=1 path={expected_path} tabs=1')
               print('CONSENT_PARITY=True active_pilot_dom=True keyboard_activation=True pre_activation_requests=0 provider_requests_each=1 sandbox_same_origin=False')
           finally:
               browser.terminate()

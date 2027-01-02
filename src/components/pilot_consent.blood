@@ -3,7 +3,7 @@
 
 namespace site
 
-priv fn consent_embed(mut v: web.View<()>, provider: str, src: str, title: str) {
+priv fn consent_embed(mut v: web.View<()>, provider: str, src: str, title: str, du: bool) {
     let target = "consent-frame-kontakt-map"
     let safe_src = if web.is_safe_url(src) { src } else { "about:invalid" }
     v.details(class: "site-consent-stage") { v =>
@@ -13,7 +13,7 @@ priv fn consent_embed(mut v: web.View<()>, provider: str, src: str, title: str) 
             v.p(class: "site-eyebrow") { v => v.text(provider) }
             v.p(class: "site-card-title") { v => v.text(title) }
             v.p(class: "site-card-text") { v =>
-                v.text("Beim Laden dieses externen Inhalts von ${provider} werden Verbindungsdaten (z. B. Ihre IP-Adresse) an den Anbieter übermittelt. Details finden Sie in unserer")
+                v.text("${consent_notice(du, provider)} ")
                 v.link("/datenschutz") { v => v.text("Datenschutzerklärung") }
                 v.text(".")
             }
