@@ -144,17 +144,17 @@ jobs:
           for register in Sie Du; do
             git show HEAD:src/data/site_data.blood > src/data/site_data.blood
             python3 - "$register" <<'PY'
-            from pathlib import Path
-            import sys
-            register = sys.argv[1]
-            path = Path('src/data/site_data.blood')
-            data = path.read_text()
-            assert data.count('addressRegister: "Sie"') == data.count('formEndpoint: ""') == 1
-            data = data.replace('addressRegister: "Sie"', f'addressRegister: "{register}"')
-            path.write_text(data.replace('formEndpoint: ""', f'''formEndpoint: "/anfrage?via={register}&topic=A%22B",
-                    mapEmbedUrl: "http://127.0.0.1:18082/karte/{register}?zoom=7&pin=42",
-                    mapEmbedProvider: "Atlas & Plan {register}"'''))
-            PY
+          from pathlib import Path
+          import sys
+          register = sys.argv[1]
+          path = Path('src/data/site_data.blood')
+          data = path.read_text()
+          assert data.count('addressRegister: "Sie"') == data.count('formEndpoint: ""') == 1
+          data = data.replace('addressRegister: "Sie"', f'addressRegister: "{register}"')
+          path.write_text(data.replace('formEndpoint: ""', f'''formEndpoint: "/anfrage?via={register}&topic=A%22B",
+                  mapEmbedUrl: "http://127.0.0.1:18082/karte/{register}?zoom=7&pin=42",
+                  mapEmbedProvider: "Atlas & Plan {register}"'''))
+          PY
             blood build site.main -o "test-results/site-$register"
             ./test-results/site-"$register" --legacy-baseline
             ./test-results/site-"$register" dist
