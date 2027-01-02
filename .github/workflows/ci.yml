@@ -83,6 +83,44 @@ jobs:
           blood lint
           blood run site.main
 
+      - name: Rehearse source rollback and compare baseline artifacts
+        run: |
+          worktree="$GITHUB_WORKSPACE/test-results/rollback-rehearsal"
+          baseline="$RUNNER_TEMP/m3-rollback-baseline"
+          mkdir -p "$(dirname "$worktree")"
+          git worktree add --detach "$worktree" HEAD
+          cleanup() { git worktree remove --force "$worktree" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          (
+            cd "$worktree"
+            blood run site.main
+            cp -a dist "$baseline"
+            python3 - <<'PY'
+          from pathlib import Path
+          path = Path('src/main.blood')
+          source = path.read_text(encoding='utf-8')
+          original = 'Allow: /\\nSitemap: $base/sitemap.xml\\n'
+          changed = 'Disallow: /\\nSitemap: $base/sitemap.xml\\n'
+          if source.count(original) != 1:
+              raise SystemExit('rollback canary source anchor was not unique')
+          path.write_text(source.replace(original, changed, 1), encoding='utf-8')
+          PY
+            git config user.name 'Rollback Rehearsal'
+            git config user.email 'rollback-rehearsal@localhost'
+            git add src/main.blood
+            git commit -m 'Temporary rollback rehearsal canary'
+            canary_commit="$(git rev-parse HEAD)"
+            blood run site.main
+            if diff -qr "$baseline" dist >/dev/null; then
+              echo 'ROLLBACK_CANARY_CHANGED_ARTIFACT=False'
+              exit 1
+            fi
+            git revert --no-edit "$canary_commit"
+            blood run site.main
+            diff -qr "$baseline" dist
+            echo "ROLLBACK_REHEARSAL=True canary_commit=$canary_commit baseline_artifacts=byte-identical reverted_head=$(git rev-parse HEAD)"
+          )
+
       - name: Verify isolated blood-web Tier 0 homepage, /404, and legal routes
         run: |
           cd experiments/blood-web-404
