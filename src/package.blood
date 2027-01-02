@@ -10,6 +10,8 @@ Package {
     deps: [
         Dep { name: "html", source: .Blood }
         Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "084c6cf5882cea1a2658a3460142b5825f81a55e", path: "pkg/web" } }
+        Dep { name: "web.build", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "084c6cf5882cea1a2658a3460142b5825f81a55e", path: "pkg/web/build" }, caps: [.Fs, .Stdio] }
     ]
     test_deps: [
         Dep { name: "verify", source: .Blood }
