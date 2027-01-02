@@ -126,6 +126,58 @@ jobs:
               raise SystemExit(f'Media mismatch: active={active!r} pilot={pilot!r}')
           print('MEDIA_PROBE_PARITY=True figures=3 images=4 videos=1')
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          from subprocess import run
+          import json
+          import re
+
+          active = Path('test-results/media-active.html').read_text(encoding='utf-8')
+          pilot = Path('test-results/media-pilot.html').read_text(encoding='utf-8')
+          index_html = Path('dist/index.html').read_text(encoding='utf-8')
+          css_path = re.search(r'href="(/_blood/site\.[a-f0-9]+\.css)"', index_html)
+          if css_path is None:
+              raise SystemExit('Could not find active generated stylesheet')
+          css = Path('dist', css_path.group(1).lstrip('/')).read_text(encoding='utf-8')
+          reduce_query = '@media (prefers-reduced-motion: reduce)'
+          if css.count(reduce_query) != 1:
+              raise SystemExit('Expected exactly one reduced-motion stylesheet block')
+
+          script = """(()=>Array.from(document.querySelectorAll('.fixture')).map(root=>({renderer:root.dataset.renderer,stages:Array.from(root.querySelectorAll('.site-media-stage')).map(stage=>{const origin=root.getBoundingClientRect(),box=e=>{const r=e.getBoundingClientRect();return [r.x-origin.x,r.y-origin.y,r.width,r.height].map(v=>Math.round(v*10)/10)};return {stage:box(stage),children:Array.from(stage.children).map(el=>({tag:el.tagName,box:box(el),display:getComputedStyle(el).display,position:getComputedStyle(el).position}))}})})))()"""
+
+          def evaluate(stylesheet, viewport):
+              document = f'<!doctype html><meta charset=utf-8><style>{stylesheet}</style><div class="fixture" data-renderer="active">{active}</div><div class="fixture" data-renderer="pilot">{pilot}</div>'
+              result = run(['blood-browser', 'eval', '--html', document, '--script', script, '--viewport', viewport, '--json'], check=True, capture_output=True, text=True, timeout=60)
+              return json.loads(result.stdout)['data']
+
+          def close(left, right):
+              return abs(left - right) <= 0.5
+
+          for viewport in ('390x844', '1440x900'):
+              samples = evaluate(css, viewport)
+              if [sample['renderer'] for sample in samples] != ['active', 'pilot'] or any(len(sample['stages']) != 3 for sample in samples):
+                  raise SystemExit(f'Unexpected media samples at {viewport}: {samples!r}')
+              for active_stage, pilot_stage in zip(samples[0]['stages'], samples[1]['stages']):
+                  if len(active_stage['children']) != len(pilot_stage['children']):
+                      raise SystemExit(f'Media child count differs at {viewport}: {samples!r}')
+                  if any(not close(a, b) for a, b in zip(active_stage['stage'], pilot_stage['stage'])):
+                      raise SystemExit(f'Media stage geometry differs at {viewport}: {samples!r}')
+                  for left, right in zip(active_stage['children'], pilot_stage['children']):
+                      if (left['tag'], left['display'], left['position']) != (right['tag'], right['display'], right['position']):
+                          raise SystemExit(f'Media computed style differs at {viewport}: {samples!r}')
+                      if left['display'] != 'none' and any(not close(a, b) for a, b in zip(left['box'], right['box'])):
+                          raise SystemExit(f'Media child geometry differs at {viewport}: {samples!r}')
+              video = samples[0]['stages'][2]['children']
+              if video[0]['tag'] != 'VIDEO' or video[0]['display'] == 'none' or video[1]['display'] != 'none':
+                  raise SystemExit(f'Unexpected default video/poster state at {viewport}: {video!r}')
+              reduced_css = css.replace(reduce_query, '@media all', 1)
+              reduced = evaluate(reduced_css, viewport)
+              for sample in reduced:
+                  fallback = sample['stages'][2]['children']
+                  if fallback[0]['display'] != 'none' or fallback[1]['display'] != 'block':
+                      raise SystemExit(f'Reduced-motion fallback differs at {viewport}: {sample!r}')
+          print('MEDIA_LAYOUT_PARITY=True viewports=390x844,1440x900 reduced_motion_video=hidden poster=visible')
+          PY
           ./test-results/media-baseline --form-probe > test-results/form-active.html
           ./test-results/blood-web-404-build --form-probe > test-results/form-pilot.html
           diff -u test-results/form-active.html test-results/form-pilot.html
