@@ -324,7 +324,7 @@ jobs:
               for variant in ('active', 'pilot'):
                   requests.clear()
                   call('goto', {'url': f'http://127.0.0.1:18081/{variant}'})
-                  before = call('evaluate', {'expression': "({open:document.querySelector('details').open,src:document.querySelector('iframe').src,sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
+                  before = call('evaluate', {'expression': "({open:document.querySelector('details').open,src:document.querySelector('iframe').getAttribute('src')||'about:blank',sandbox:document.querySelector('iframe').getAttribute('sandbox'),requests:performance.getEntriesByType('resource').map(x=>x.name).filter(x=>x.includes(':18082'))})"})
                   state = before['result']['content'][0]['text']
                   if '"open":false' not in state or '"src":"about:blank"' not in state or '"requests":[]' not in state or 'allow-same-origin' in state:
                       raise SystemExit(f'{variant} provider contacted before activation: {before!r}')
