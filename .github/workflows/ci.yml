@@ -890,6 +890,111 @@ jobs:
           done < "$RUNNER_TEMP/fonts.list"
           ); done
 
+      - name: Rehearse digest-only container rollback against the frozen baseline
+        if: matrix.renderer == 'candidate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse 8314427^{commit})
+          trial="$RUNNER_TEMP/rollback-source"
+          evidence=test-results/container-rollback
+          mkdir -p "$evidence"
+          cp test-results/baseline.sha256 "$evidence/baseline.sha256"
+          echo '18d6cf01b1c393b540278ef8638cad064482a0c6e2c4f7b33cb962d45bd0a9ab  test-results/container-rollback/baseline.sha256' | sha256sum -c -
+          registry="m3-registry-$GITHUB_RUN_ID"
+          service="m3-site-$GITHUB_RUN_ID"
+          repo=127.0.0.1:5000/m3/site
+          cleanup() {
+            docker rm -fv "$service" "$registry" >/dev/null 2>&1 || true
+            git worktree remove --force "$trial" || true
+          }
+          trap cleanup EXIT
+          git worktree add --detach "$trial" "$base"
+          docker run -d --name "$registry" -p 127.0.0.1:5000:5000 registry:2
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5000/v2/
+          snapshot() {
+            local phase=$1 ref=$2 root=$3 prefix=$4 dir="$evidence/$1"
+            mkdir -p "$dir"
+            docker run --pull=never -d --name "$service" -p 127.0.0.1:18080:8080 --health-interval=2s --health-start-period=1s "$ref"
+            test "$(docker inspect -f '{{.Config.Image}}' "$service")" = "$ref"
+            test "$(docker inspect -f '{{.Image}}' "$service")" = "$(docker image inspect -f '{{.Id}}' "$ref")"
+            for attempt in {1..45}; do
+              if [ "$(docker inspect -f '{{.State.Health.Status}}' "$service")" = healthy ]; then break; fi
+              sleep 1
+            done
+            test "$(docker inspect -f '{{.State.Health.Status}}' "$service")" = healthy
+            docker cp "$service:/app/dist" "$dir/dist"
+            diff -qr "$root" "$dir/dist"
+            (cd "$dir/dist" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$dir/dist.sha256"
+            if [ "$phase" != candidate ]; then cmp "$evidence/baseline.sha256" "$dir/dist.sha256"; fi
+            printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$phase" "$ref" "$(docker inspect -f '{{.Image}}' "$service")" | tee -a "$evidence/images.txt"
+            probe() {
+              local path=$1 code=$2 file=$3 mime=$4 actual cache type hash
+              actual=$(curl -sS --max-time 10 -D "$dir/headers" -o "$dir/body" -w '%{http_code}' "http://127.0.0.1:18080$path")
+              test "$actual" = "$code"
+              if [ -n "$file" ]; then cmp "$root/$file" "$dir/body"; fi
+              cache=$(awk -F': ' 'tolower($1)=="cache-control" {sub(/\r$/,"");print $2}' "$dir/headers")
+              type=$(awk -F': ' 'tolower($1)=="content-type" {sub(/\r$/,"");print $2}' "$dir/headers")
+              if [ -n "$mime" ]; then
+                test "${type%%;*}" = "$mime"
+                test "$cache" = 'public, max-age=31536000, immutable'
+              else
+                [[ "${cache,,}" != *immutable* ]]
+              fi
+              hash=$(sha256sum "$dir/body" | cut -d' ' -f1)
+              printf '%s status=%s sha256=%s type=%s cache=%s\n' "$path" "$actual" "$hash" "$type" "${cache:-absent}" | tee -a "$dir/http.txt"
+            }
+            probe /healthz 200 '' ''
+            probe / 200 index.html ''
+            probe /404.html 200 404.html ''
+            probe /impressum 200 impressum/index.html ''
+            probe /datenschutz 200 datenschutz/index.html ''
+            probe /missing 404 404.html ''
+            local css font
+            css=$(grep -oE "href=\"$prefix/site\.[a-f0-9]+\.css\"" "$root/index.html" | cut -d '"' -f2)
+            probe "$css" 200 "${css#/}" text/css
+            grep -oE '/fonts/[a-zA-Z0-9_-]+\.woff2' "$root$css" | LC_ALL=C sort -u > "$dir/fonts"
+            test -s "$dir/fonts"
+            while read -r font; do probe "$font" 200 "${font#/}" font/woff2; done < "$dir/fonts"
+            docker rm -f "$service"
+          }
+          publish_local() {
+            local tag="$repo:$1" digest
+            docker build --label "org.opencontainers.image.revision=$2" -t "$tag" "$3"
+            docker push "$tag" | tee "$evidence/$1.push"
+            digest=$(awk '/digest: sha256:/ {print $3}' "$evidence/$1.push")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker image rm "$tag"
+            docker pull "$repo@$digest"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$repo@$digest")" = "$2"
+            printf '%s@%s\n' "$repo" "$digest" > "$evidence/$1.ref"
+            echo "$1 source=$2 digest=$digest" | tee -a "$evidence/images.txt"
+          }
+          publish_local previous "$base" "$trial"
+          previous=$(cat "$evidence/previous.ref")
+          snapshot previous "$previous" test-results/baseline /_blood
+          publish_local candidate "$(git rev-parse HEAD)" .
+          candidate=$(cat "$evidence/candidate.ref")
+          test "$previous" != "$candidate"
+          snapshot candidate "$candidate" dist /assets
+          docker image rm "$previous"
+          docker pull "$previous"
+          snapshot rollback "$previous" test-results/baseline /_blood
+          cmp "$evidence/previous/http.txt" "$evidence/rollback/http.txt"
+          echo "CONTAINER_ROLLBACK=True digest=$previous responses=$(wc -l < "$evidence/rollback/http.txt") dist_identical=True cache_identical=True scope=loopback"
+
+      - name: Preserve local rollback digests, manifests and HTTP evidence
+        if: always() && matrix.renderer == 'candidate'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: m3-container-rollback
+          path: |
+            test-results/container-rollback/*.txt
+            test-results/container-rollback/*.sha256
+            test-results/container-rollback/*/http.txt
+            test-results/container-rollback/*/dist.sha256
+          if-no-files-found: warn
+
       - name: Upload UI verification artifacts on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
