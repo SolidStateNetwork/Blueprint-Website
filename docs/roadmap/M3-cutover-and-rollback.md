@@ -1,6 +1,6 @@
 # M3 renderer cutover and rollback plan
 
-Status: **not approved**. `site.main` still uses the existing `pkg/html` renderer. This document defines the evidence required before changing that entry point; it is not permission to switch, merge, or deploy.
+Status: **not approved**. The production branch keeps `pkg/html`. Only the disposable `rehearsal/m3-renderer` branch switches `site.main` to `web.build.Site`. Its CI evidence does not authorize a merge, production switch or deployment.
 
 ## 1. Cutover prerequisites
 
@@ -48,6 +48,31 @@ Before cutover, rehearse the source rollback in a disposable branch/worktree wit
 ## 4. Current evidence and remaining work
 
 - CI run `53235261979` passed the source-canary rollback rehearsal and the full workflow. In its disposable worktree, CI built the baseline, made a temporary robots-source change, verified that the canary changed generated output, ran `git revert --no-edit`, rebuilt, and required `diff -qr` against the baseline to pass. Log marker: `ROLLBACK_REHEARSAL=True canary_commit=b7a523dc7fe2e48e2a66e7e4bbe468b7460145bd baseline_artifacts=byte-identical reverted_head=be755c40ad8c8a94b9fa7bb05966dac846689b82`.
-- This validates the source-revert mechanics and deterministic restoration of the current renderer only. It does **not** rehearse reverting an actual `blood-web` cutover commit; root `site.main` still uses `pkg/html`.
-- No actual cutover commit, cutover-specific revert rehearsal, frozen release-artifact checksum, selected hosting provider, provider-specific deployment rollback, or post-switch root-build CI evidence is recorded yet.
-- Therefore M3 remains open and M4/M5 must not start. Resolve the missing rows before changing `site.main`.
+- The canary tested the revert mechanism only. The later trial below also exercised the candidate root renderer and a separate source revert. Neither run tested a production release.
+
+### CI-local container rollback
+
+[CI run 53283932598](https://github.com/SolidStateNetwork/Blueprint-Website/actions/runs/53283932598) passed on 2027-01-02. Draft PR #14 had head `f1d0a32de4f31069f7991c0fd18ab9e450399b23`; Docker built the candidate from the PR merge commit, not the branch head. Both candidate and restored jobs passed 51/51 tests each. The source revert restored byte-identical output independently of the Docker test.
+
+| UTC | Running image | Source commit | Registry manifest digest |
+| --- | --- | --- | --- |
+| 10:24:06 | Previous | `8314427786170b9640e7c75de569a1ccc40ad83d` | `sha256:6314d73203788f55499a058afbbf5c7d8468a723e35f79243a06cdf46e8a7b52` |
+| 10:24:12 | Candidate | `225849d867293d8ffcb785d8c2d9bbb3f0467fdf` | `sha256:7d5f1269674d14b6da095fbe3fd98a486852fd6bb989ce9dd34adfd866c56bbc` |
+| 10:24:18 | Restored | `8314427786170b9640e7c75de569a1ccc40ad83d` | `sha256:6314d73203788f55499a058afbbf5c7d8468a723e35f79243a06cdf46e8a7b52` |
+
+After stopping the candidate, CI removed the local previous image reference, pulled the saved digest from the loopback registry and started it with `--pull=never`. It verified the running image by inspection. No rebuild, tag lookup or bind mount supplied the restored site.
+
+The `m3-container-rollback` artifact records the image sequence in `images.txt`. These SHA-256 values cover the evidence files, not the container images:
+
+| Matching files | SHA-256 |
+| --- | --- |
+| `baseline.sha256`, `previous/dist.sha256`, `rollback/dist.sha256` (22 files) | `18d6cf01b1c393b540278ef8638cad064482a0c6e2c4f7b33cb962d45bd0a9ab` |
+| `previous/http.txt`, `rollback/http.txt` (19 responses) | `9a221e11c464cb700b05fb266f30df2eaff6e6c3639ae60d389ed869119d87a6` |
+
+All 19 checks matched before and after rollback: status, body hash, content type and cache policy. `/healthz`, `/`, `/404.html`, `/impressum` and `/datenschutz` returned 200 without `Cache-Control`. `/missing` returned 404 with the error page body and no `Cache-Control`. The hashed stylesheet and 12 local WOFF2 fonts returned 200 with `public, max-age=31536000, immutable`.
+
+### Target-platform approval remains open
+
+CI deleted the temporary registry. The digests above identify rehearsal images only, not retained release images. Before promotion, name the platform and operator, retain the previous known-good image in the deployment registry, and record its source, digest and artifact checksums. In staging, deploy the candidate and restore the previous image by digest. Attach the platform commands, UTC timestamps, running digest and the same file and HTTP comparisons to the release PR. Run all gates on the exact release commit and record approval separately.
+
+M3 remains open. Do not start M4 or M5 or promote the trial build.
