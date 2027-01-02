@@ -82,9 +82,15 @@ jobs:
 
       - name: Restore the previous renderer for the full gate suite
         if: matrix.renderer == 'restored'
+        env:
+          TRIAL_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          candidate=$(git log -1 --format=%H -- src)
-          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" bdc677b4c046899a990e27ecbc8841196e4a354f de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          binding=bdc677b4c046899a990e27ecbc8841196e4a354f
+          cutover=de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          git diff --exit-code "$TRIAL_HEAD" HEAD -- src package.lock workspace.blood .github/workflows/ci.yml
+          # Revert the full linear trial range, including workflow-only follow-ups.
+          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$binding^..$TRIAL_HEAD"
+          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$cutover"
           git diff --exit-code 8314427 HEAD -- src package.lock workspace.blood
           echo "FULL_REVERT_HEAD=$(git rev-parse HEAD)"
 
@@ -356,72 +362,102 @@ jobs:
           if not active_events or active_events != pilot_events:
               raise SystemExit(f'Consent renderer mismatch: active={active_events!r} pilot={pilot_events!r}')
           import os
+          from collections import Counter
           from pathlib import Path
           from mimetypes import guess_type
           from itertools import zip_longest
+          from urllib.parse import parse_qs, urlsplit
 
           class Homepage(HTMLParser):
               def __init__(self, path):
                   super().__init__()
+                  self.in_head = False
+                  self.metadata = Counter()
+                  self.stylesheets = []
                   self.events = []
                   self.feed(path.read_text(encoding='utf-8'))
                   self.close()
               def handle_starttag(self, tag, attributes):
                   attrs = dict(attributes)
-                  if tag == 'link' and attrs.get('rel') == 'stylesheet':
-                      attrs['href'] = 'CSS_HASH'
-                  if tag == 'details' and 'data-consent-embed' in attrs:
-                      attrs.pop('style', None)
-                  if tag == 'iframe':
-                      attrs.setdefault('src', 'about:blank')
+                  if tag == 'head':
+                      self.in_head = True
+                  if self.in_head and tag in ('meta', 'link'):
+                      if attrs.get('rel') == 'stylesheet':
+                          self.stylesheets.append(attrs['href'])
+                          attrs['href'] = 'CSS_HASH'
+                      self.metadata[(tag, tuple(sorted(attrs.items())))] += 1
+                      return
+                  if tag == 'script':
+                      assert self.in_head and attrs == {'type': 'application/ld+json'}, attrs
                   if 'required' in attrs:
                       attrs['required'] = ''
                   self.events.append((tag, sorted(attrs.items())))
               def handle_endtag(self, tag):
+                  if tag == 'head':
+                      self.in_head = False
                   self.events.append(('/'+tag, []))
               def handle_data(self, text):
                   if text.strip():
-                      self.events.append(('#text', json.loads(text) if self.events[-1][0]=='script' else text.strip()))
+                      self.events.append(('#text', json.loads(text) if self.events[-1][0] == 'script' else text.strip()))
 
           fragments = {'/active': active.encode(), '/pilot': pilot.encode()}
           assets = {}
           expected_paths = {key:'/provider' for key in fragments}
           if Path('dist/assets').is_dir():
-              for register in ('Sie','Du'):
+              for register in ('Sie', 'Du'):
                   previous = None
-                  for renderer in ('legacy','candidate'):
+                  for renderer in ('legacy', 'candidate'):
                       root = Path(os.environ['RUNNER_TEMP'], f'{renderer}-{register}')
                       key = f'/{renderer}-{register}/'
-                      fragments[key] = (root/'index.html').read_bytes()
-                      for path in root.rglob('*'):
-                          if path.is_file() and path.suffix in ('.css','.woff2','.svg'):
-                              assets['/'+path.relative_to(root).as_posix()] = path.read_bytes()
-                      events = Homepage(root/'index.html').events
+                      fragments[key] = (root / 'index.html').read_bytes()
+                      local_assets = {'/' + path.relative_to(root).as_posix(): path.read_bytes()
+                                      for path in root.rglob('*')
+                                      if path.is_file() and path.suffix in ('.css', '.woff2', '.svg')}
+                      for href, payload in local_assets.items():
+                          assert assets.setdefault(href, payload) == payload, (key, href)
+                      page = Homepage(root / 'index.html')
+                      css_href, = page.stylesheets
+                      stylesheet = local_assets[css_href]
+                      assert stylesheet, (key, css_href)
+                      events = page.events
                       if previous is not None:
-                          mismatch = next(((a,b) for a,b in zip_longest(previous,events) if a!=b),None)
-                          assert mismatch is None, (register, mismatch)
-                      previous = events
-                      text = ' '.join(x for t,x in events if t=='#text' and isinstance(x,str))
-                      tags = [(t,dict(a)) for t,a in events if t!='#text']
-                      def find(tag): return [a for t,a in tags if t==tag]
-                      form, = find('form')
-                      assert form['method']=='POST' and form['action']==f'/anfrage?via={register}&topic=A%22B', (key,form)
-                      fields = find('input') + find('textarea')
-                      required = {a['name']:a for a in fields if 'required' in a}
-                      assert set(required)=={'name','email','message','privacy_accepted'} and len(fields)==5
-                      assert required['email']['type']=='email' and required['privacy_accepted']['type']=='checkbox'
-                      assert any(a.get('name')=='website_url' and a.get('tabindex')=='-1' for a in fields)
-                      labels = {dict(a)['for']:events[i+1][1] for i,(tag,a) in enumerate(events) if tag=='label' and 'for' in dict(a)}
-                      expected = ('Dein Name','Deine E-Mail-Adresse','Deine Nachricht','deine IP-Adresse','findest du') if register=='Du' else ('Ihr Name','Ihre E-Mail-Adresse','Ihre Nachricht','Ihre IP-Adresse','finden Sie')
-                      assert tuple(labels[required[k]['id']] for k in ('name','email','message'))==expected[:3], (key,labels)
-                      assert all(x in text for x in (*expected[3:],f'Atlas & Plan {register}')), key
-                      frame, = find('iframe')
-                      target, = [a for a in find('a') if a.get('target')==frame['name']]
+                          old, old_stylesheet = previous
+                          assert old_stylesheet == stylesheet, key
+                          assert old.metadata == page.metadata, (key, old.metadata - page.metadata, page.metadata - old.metadata)
+                          mismatch = next(((a, b) for a, b in zip_longest(old.events, events) if a != b), None)
+                          assert mismatch is None, (key, mismatch)
+                      previous = page, stylesheet
+                      text = ' '.join(x for t, x in events if t == '#text' and isinstance(x, str))
+                      form_index, = [i for i, (t, _) in enumerate(events) if t == 'form']
+                      form = dict(events[form_index][1])
+                      assert form['method'] == 'POST' and form['action'] == f'/anfrage?via={register}&topic=A%22B', (key, form)
+                      assert parse_qs(urlsplit(form['action']).query) == {'via': [register], 'topic': ['A"B']}, (key, form)
+                      form_events = events[form_index + 1:events.index(('/form', []), form_index)]
+                      fields = [dict(a) for t, a in form_events if t in ('input', 'textarea')]
+                      required = {a['name']: a for a in fields if 'required' in a}
+                      assert set(required) == {'name', 'email', 'message', 'privacy_accepted'} and len(fields) == 5, (key, fields)
+                      assert required['email']['type'] == 'email' and required['privacy_accepted']['type'] == 'checkbox', (key, fields)
+                      assert any(a.get('name') == 'website_url' and a.get('tabindex') == '-1' for a in fields), (key, fields)
+                      assert any(t == 'a' and dict(a).get('href') == '/datenschutz' and form_events[i + 1] == ('#text', 'Datenschutzerklärung')
+                                 for i, (t, a) in enumerate(form_events)), key
+                      labels = {dict(a)['for']: form_events[i + 1][1] for i, (t, a) in enumerate(form_events) if t == 'label' and 'for' in dict(a)}
+                      if register == 'Du':
+                          expected_labels = ('Dein Name', 'Deine E-Mail-Adresse', 'Deine Nachricht')
+                          lead = 'Sende uns dein Anliegen über das Formular oder kontaktiere uns direkt per E-Mail.'
+                          notice = ('deine IP-Adresse', 'Details findest du')
+                      else:
+                          expected_labels = ('Ihr Name', 'Ihre E-Mail-Adresse', 'Ihre Nachricht')
+                          lead = 'Senden Sie uns Ihr Anliegen über das Formular oder kontaktieren Sie uns direkt per E-Mail.'
+                          notice = ('Ihre IP-Adresse', 'Details finden Sie')
+                      assert tuple(labels[required[k]['id']] for k in ('name', 'email', 'message')) == expected_labels, (key, labels)
+                      assert all(x in text for x in (lead, *notice, f'Atlas & Plan {register}')), key
+                      frame, = [dict(a) for t, a in events if t == 'iframe']
+                      target, = [dict(a) for t, a in events if t == 'a' and dict(a).get('target') == frame['name']]
                       expected_paths[key] = f'/karte/{register}?zoom=7&pin=42'
-                      assert frame['src']=='about:blank' and target['href']=='http://127.0.0.1:18082'+expected_paths[key]
-                      assert 'allow-same-origin' not in frame['sandbox'] and 'allow-scripts' in frame['sandbox']
+                      assert frame['src'] == 'about:blank' and target['href'] == 'http://127.0.0.1:18082' + expected_paths[key], key
+                      assert 'allow-same-origin' not in frame['sandbox'].split() and 'allow-scripts' in frame['sandbox'].split(), key
                       print(f'FULL_FORM={key} POST={form["action"]} required=4 register={register} privacy=True')
-                  print(f'FULL_HOME_PARITY={register} normalized_dom=True')
+                  print(f'FULL_HOME_PARITY={register} metadata=True normalized_dom=True css_bytes=True')
           requests = []
           class Parent(BaseHTTPRequestHandler):
               def do_GET(self):
