@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 SolidStateNetwork
+
+namespace renderer_trial
+
+priv fn faq_chevron(mut v: web.View<()>) {
+    v.cls("svg", "site-faq-chevron") { v =>
+        v.attr("viewBox", "0 0 24 24")
+        v.attr("fill", "none")
+        v.attr("stroke", "currentColor")
+        v.attr("stroke-width", "2")
+        v.attr("stroke-linecap", "round")
+        v.attr("stroke-linejoin", "round")
+        v.attr("aria-hidden", "true")
+        v.tag("polyline") { v => v.attr("points", "6 9 12 15 18 9") }
+    }
+}
+
+priv fn home_faq(mut v: web.View<()>) {
+    v.section { v =>
+        v.attr("id", "faq")
+        v.attr("class", "site-section")
+        v.div(class: "site-container") { v =>
+            v.div(class: "site-faq-wrap") { v =>
+                v.h2(class: "text-fluid-section") { v => v.text("Häufige Fragen") }
+                v.div(class: "site-faq-list") { v =>
+                    v.details(class: "site-faq-item") { v =>
+                        v.summary(class: "site-faq-summary") { v =>
+                            v.span { v => v.text("Wie läuft die Zusammenarbeit typischerweise ab?") }
+                            faq_chevron(mut v)
+                        }
+                        v.p(class: "site-faq-answer") { v => v.text("[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte für Ihre Anfrage.") }
+                    }
+                    v.details(class: "site-faq-item") { v =>
+                        v.summary(class: "site-faq-summary") { v =>
+                            v.span { v => v.text("Welche Daten werden beim Besuch dieser Website verarbeitet?") }
+                            faq_chevron(mut v)
+                        }
+                        v.p(class: "site-faq-answer") { v => v.text("Diese Website wird rein statisch mit lokal eingebundenen Schriftarten und ohne Tracking-Cookies ausgeliefert. Details finden Sie in der Datenschutzerklärung.") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn home_sections(mut v: web.View<()>) {
+    v.section(class: "site-hero") { v =>
+        v.div(class: "site-container") { v =>
+            v.div(class: "site-hero-copy") { v =>
+                v.span(class: "site-badge") { v => v.text("[Firmenname]") }
+                v.h1(class: "text-fluid-hero site-hero-title") { v => v.text("Klare Lösungen für Ihre Kundinnen und Kunden.") }
+                v.p(class: "site-lead") { v =>
+                    v.text("Ersetzen Sie diesen Einleitungstext nach dem Ausfüllen von ")
+                    v.code { v => v.text("docs/BRIEF.md") }
+                    v.text(" durch das konkrete Nutzenversprechen für Ihre Besucherinnen und Besucher.")
+                }
+                v.div(class: "site-actions") { v =>
+                    v.link("/#kontakt", class: "site-btn-primary") { v => v.text("Kontakt aufnehmen") }
+                    v.link("#leistungen", class: "site-btn-secondary") { v => v.text("Leistungen ansehen") }
+                }
+            }
+        }
+    }
+    v.section { v =>
+        v.attr("id", "leistungen")
+        v.attr("class", "site-section site-section-surface")
+        v.div(class: "site-container") { v =>
+            v.h2(class: "text-fluid-section") { v => v.text("Leistungen") }
+            v.div(class: "site-grid-3") { v =>
+                home_card(mut v, "01", "Leistung 1", "Kurze, präzise Beschreibung der ersten Kernleistung und ihres konkreten Nutzens für Ihre Zielgruppe.")
+                home_card(mut v, "02", "Leistung 2", "Kurze, präzise Beschreibung der zweiten Kernleistung – klar strukturiert und auf jedem Endgerät gut lesbar.")
+                home_card(mut v, "03", "Leistung 3", "Kurze, präzise Beschreibung der dritten Kernleistung mit direktem Weg zur Kontaktaufnahme.")
+            }
+        }
+    }
+    v.section(class: "site-section") { v =>
+        v.attr("id", "ueber-uns")
+        v.div(class: "site-container") { v =>
+            v.div(class: "site-prose-block") { v =>
+                v.h2(class: "text-fluid-section") { v => v.text("Über uns") }
+                v.p(class: "site-card-text") { v =>
+                    v.text("Platzhalterbereich für Unternehmensprofil, Referenzen oder eine optionale Blood-WebAssembly-Komponente (unter ")
+                    v.code { v => v.text("src/") }
+                    v.text(").")
+                }
+            }
+        }
+    }
+    home_faq(mut v)
+    home_contact(mut v)
+}
+
+priv fn home_card(mut v: web.View<()>, number: str, title: str, text: str) {
+    v.tag("article") { v =>
+        v.attr("class", "site-card")
+        v.p(class: "site-eyebrow") { v => v.text(number) }
+        v.h3(class: "site-card-title") { v => v.text(title) }
+        v.p(class: "site-card-text") { v => v.text(text) }
+    }
+}
+
+priv fn home_contact(mut v: web.View<()>) {
+    v.section { v =>
+        v.attr("id", "kontakt")
+        v.attr("class", "site-section site-section-surface")
+        v.div(class: "site-container") { v =>
+            v.div(class: "site-contact-grid") { v =>
+                v.div(class: "site-contact-info") { v =>
+                    v.h2(class: "text-fluid-section") { v => v.text("Kontakt") }
+                    v.p(class: "site-card-text") { v => v.text("Schreiben Sie uns direkt per E-Mail – ganz ohne Tracking oder externe Formulare.") }
+                    v.div { v =>
+                        v.attr("data-contact-card", "")
+                        v.attr("class", "site-contact-card")
+                        v.p(class: "site-eyebrow-muted") { v => v.text("E-Mail") }
+                        v.p(class: "site-contact-value") { v => v.text("kontakt@example.com") }
+                        v.div(class: "site-actions") { v =>
+                            v.link("mailto:kontakt@example.com", class: "site-btn-primary") { v => v.text("E-Mail schreiben") }
+                            v.link("/datenschutz", class: "site-btn-secondary") { v => v.text("Datenschutzhinweise") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn add_home(mut builder: web.build.Site, css_href: str) {
+    let faq_json = "{\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"Wie läuft die Zusammenarbeit typischerweise ab?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte für Ihre Anfrage.\"}},{\"@type\":\"Question\",\"name\":\"Welche Daten werden beim Besuch dieser Website verarbeitet?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Diese Website wird rein statisch mit lokal eingebundenen Schriftarten und ohne Tracking-Cookies ausgeliefert. Details finden Sie in der Datenschutzerklärung.\"}}]}"
+    let schema_graph = "{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"Organization\",\"@id\":\"https://example.com/#organization\",\"name\":\"[Firmenname]\",\"url\":\"https://example.com\",\"email\":\"kontakt@example.com\"},{\"@type\":\"WebSite\",\"@id\":\"https://example.com/#website\",\"url\":\"https://example.com\",\"name\":\"[Firmenname]\",\"description\":\"Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.\",\"inLanguage\":\"de-DE\",\"publisher\":{\"@id\":\"https://example.com/#organization\"}}]}"
+    let site_ld_tag = web.Head.Tag { kind: "script", attrs: [("type", "application/ld+json")], body: schema_graph }
+    let faq_schema = "{\"@context\":\"https://schema.org\",${faq_json[1..]}"
+    let faq_ld_tag = web.Head.Tag { kind: "script", attrs: [("type", "application/ld+json")], body: faq_schema }
+    pilot_add_page(mut builder, PilotPage {
+        route: "/",
+        canonical_path: "/",
+        title: "[Firmenname]",
+        description: "Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.",
+        css_href: css_href.clone(),
+        noindex: false,
+        more: [site_ld_tag, faq_ld_tag],
+    }) { v =>
+        v.link("#main-content") { v =>
+            v.attr("class", "sr-only site-skip-link")
+            v.text("Zum Hauptinhalt springen")
+        }
+        pilot_header(mut v)
+        v.main(id: "main-content", class: "site-main") { v => home_sections(mut v) }
+        pilot_footer(mut v)
+    }
+}
