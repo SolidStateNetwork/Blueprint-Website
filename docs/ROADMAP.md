@@ -25,8 +25,8 @@ Blood remains the source for views and styles. The browser still receives semant
 ### M3 — Migrate the renderer without redesigning the site (in progress: isolated shared shell, `/404`, legal routes, and homepage)
 
 - [ ] Port the shared head, shell, homepage, FAQ, contact, and legal views to `blood-web`. Keep markup semantics, classes, and appearance stable for comparison; the [optional component assessment](roadmap/M3-optional-components.md) separates starter parity from opt-in behavior. Use `web.ui` only where it fits without breaking the default runtime budget. The isolated experiment exercises shared head/shell plus `/`, `/404`, `/impressum`, and `/datenschutz`; see the [M3 slice record](roadmap/M3-blood-web-legal-slice.md).
-- [ ] Switch `site.main` to `web.build.Site` after parity checks. Verify URLs, HTTP 404, canonical and robots rules, sitemap, JSON-LD, escaped content, local assets, caching, and static and Docker delivery. Confirm that external embeds make no requests before consent.
-- [ ] Remove the superseded renderer and duplicate build logic only after the new output passes. Keep any shared validators or transitive dependencies still needed. Update architecture and handover docs and record how to revert the cutover.
+- [ ] Switch `site.main` to `web.build.Site` only after every prerequisite in the [cutover and rollback plan](roadmap/M3-cutover-and-rollback.md) has passing evidence. Verify URLs, HTTP 404, canonical and robots rules, sitemap, JSON-LD, escaped content, local assets, caching, and static and Docker delivery. Confirm that external embeds make no requests before consent.
+- [ ] Keep the previous renderer through cutover acceptance. Remove it and duplicate build logic only in a later change after the root build and rollback rehearsal pass. Keep shared validators or transitive dependencies still needed; update architecture and handover docs. The cutover remains blocked until the documented rollback rehearsal and host-specific rollback procedure are evidenced.
 
 ### M4 — Design and ship one complete reference site
 
