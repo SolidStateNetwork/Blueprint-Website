@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 0
 
       - name: Cache Blood toolchain and verified packages
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -85,12 +85,11 @@ jobs:
           blood run site.main
 
       - name: Freeze clean renderer baseline and rehearse candidate revert
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           base=8314427786170b9640e7c75de569a1ccc40ad83d
-          candidate="${HEAD_SHA:-$GITHUB_SHA}"
+          candidate=9cdd51374fb6138da15ae954b979da5dbe07f347
+          git diff --exit-code "$candidate" HEAD -- src package.lock workspace.blood
           wt="$RUNNER_TEMP/m3-revert"
           mkdir -p test-results
           git worktree add --detach "$wt" "$base"
