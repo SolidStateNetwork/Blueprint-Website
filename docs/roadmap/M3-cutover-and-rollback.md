@@ -15,7 +15,7 @@ The cutover owner must attach evidence for every row to the cutover pull request
 | Native server | Build `site.server.main` and probe loopback routes/assets | `/`, `/404.html`, `/impressum`, `/datenschutz`, hashed CSS, and local fonts return expected success statuses; an unknown route returns 404. |
 | Delivery | GitHub Actions Docker delivery check for the root `dist/` | Image starts healthy; route bodies and status codes match the build; CSS and fonts have correct MIME types and immutable caching; unversioned CSS does not receive immutable caching. |
 | Repository gates | Run every verification gate in `AGENTS.md` on the exact cutover commit | All listed Blood, governance, security, UX, test, and browser gates pass on native Linux CI. Record the run URL and commit SHA. |
-| Rollback readiness | Complete the dry-run below and record the rehearsal commit/run | Reverting only the cutover commit restores the prior active renderer and prior output contract; all root gates pass again. Keep the old renderer and required dependencies until this evidence exists. |
+| Rollback readiness | Pass the CI source-canary rehearsal below, then rehearse reverting the actual focused cutover commit before promotion | The canary proves the revert mechanism restores byte-identical current output. The cutover-specific rehearsal must additionally restore the prior active renderer and output contract, with root gates passing. Keep the old renderer and required dependencies until both are evidenced. |
 | Hosting/deployment | Identify the target host and its artifact promotion/revert operation | The deployment-specific rollback command/operator and previous known-good artifact are recorded. Until a host is selected and this row is complete, production deployment is blocked. |
 
 ## 2. Safe cutover sequence
@@ -47,7 +47,7 @@ Before cutover, rehearse the source rollback in a disposable branch/worktree wit
 
 ## 4. Current evidence and remaining work
 
-- CI run `53233749524` passed the isolated route parity, optional form/media/consent checks, repository gates, responsive browser audit, and standard/pilot Docker delivery checks.
-- That run does **not** prove root `site.main` has switched: the active renderer remains `pkg/html`.
-- No cutover commit, source rollback rehearsal, frozen-artifact checksum, selected hosting provider, provider-specific deployment rollback, or post-switch root-build CI evidence is recorded yet.
+- CI run `53235261979` passed the source-canary rollback rehearsal and the full workflow. In its disposable worktree, CI built the baseline, made a temporary robots-source change, verified that the canary changed generated output, ran `git revert --no-edit`, rebuilt, and required `diff -qr` against the baseline to pass. Log marker: `ROLLBACK_REHEARSAL=True canary_commit=b7a523dc7fe2e48e2a66e7e4bbe468b7460145bd baseline_artifacts=byte-identical reverted_head=be755c40ad8c8a94b9fa7bb05966dac846689b82`.
+- This validates the source-revert mechanics and deterministic restoration of the current renderer only. It does **not** rehearse reverting an actual `blood-web` cutover commit; root `site.main` still uses `pkg/html`.
+- No actual cutover commit, cutover-specific revert rehearsal, frozen release-artifact checksum, selected hosting provider, provider-specific deployment rollback, or post-switch root-build CI evidence is recorded yet.
 - Therefore M3 remains open and M4/M5 must not start. Resolve the missing rows before changing `site.main`.
