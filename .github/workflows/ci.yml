@@ -29,6 +29,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 5
 
       - name: Cache Blood toolchain and verified packages
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -83,43 +84,40 @@ jobs:
           blood lint
           blood run site.main
 
-      - name: Rehearse source rollback and compare baseline artifacts
+      - name: Freeze clean renderer baseline and rehearse candidate revert
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          worktree="$GITHUB_WORKSPACE/test-results/rollback-rehearsal"
-          baseline="$RUNNER_TEMP/m3-rollback-baseline"
-          mkdir -p "$(dirname "$worktree")"
-          git worktree add --detach "$worktree" HEAD
-          cleanup() { git worktree remove --force "$worktree" >/dev/null 2>&1 || true; }
-          trap cleanup EXIT
-          (
-            cd "$worktree"
-            blood run site.main
-            cp -a dist "$baseline"
-            python3 - <<'PY'
-          from pathlib import Path
-          path = Path('src/main.blood')
-          source = path.read_text(encoding='utf-8')
-          original = 'Allow: /\\nSitemap: $base/sitemap.xml\\n'
-          changed = 'Disallow: /\\nSitemap: $base/sitemap.xml\\n'
-          if source.count(original) != 1:
-              raise SystemExit('rollback canary source anchor was not unique')
-          path.write_text(source.replace(original, changed, 1), encoding='utf-8')
-          PY
-            git config user.name 'Rollback Rehearsal'
-            git config user.email 'rollback-rehearsal@localhost'
-            git add src/main.blood
-            git commit -m 'Temporary rollback rehearsal canary'
-            canary_commit="$(git rev-parse HEAD)"
-            blood run site.main
-            if diff -qr "$baseline" dist >/dev/null; then
-              echo 'ROLLBACK_CANARY_CHANGED_ARTIFACT=False'
-              exit 1
-            fi
-            git revert --no-edit "$canary_commit"
-            blood run site.main
-            diff -qr "$baseline" dist
-            echo "ROLLBACK_REHEARSAL=True canary_commit=$canary_commit baseline_artifacts=byte-identical reverted_head=$(git rev-parse HEAD)"
-          )
+          set -euo pipefail
+          base=8314427786170b9640e7c75de569a1ccc40ad83d
+          candidate="${HEAD_SHA:-$GITHUB_SHA}"
+          wt="$RUNNER_TEMP/m3-revert"
+          mkdir -p test-results
+          git worktree add --detach "$wt" "$base"
+          trap 'git worktree remove --force "$wt"' EXIT
+          manifest() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+          (cd "$wt" && blood pkg fetch && blood run site.main)
+          cp -a "$wt/dist" test-results/baseline
+          manifest test-results/baseline | tee test-results/baseline.sha256
+          sha256sum test-results/baseline.sha256
+          echo "BASELINE=$base"
+          if git diff --quiet "$base" "$candidate" -- src/main.blood; then
+            diff -qr test-results/baseline dist
+            echo 'BASELINE_MATCH=True'
+            exit 0
+          fi
+          git merge-base --is-ancestor "$base" "$candidate"
+          git -C "$wt" checkout --detach "$candidate"
+          grep -F 'web.build.Site.new' "$wt/src/main.blood"
+          test -s dist/assets/site.*.css
+          ! cmp -s dist/index.html test-results/baseline/index.html || exit 1
+          git -C "$wt" -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate"
+          git -C "$wt" diff --exit-code "$base" -- src package.lock workspace.blood
+          (cd "$wt" && mv dist "$RUNNER_TEMP/first-build" && blood pkg fetch && blood check --all-errors && blood lint && blood run site.main)
+          manifest "$wt/dist" > test-results/restored.sha256
+          cmp test-results/baseline.sha256 test-results/restored.sha256
+          diff -qr test-results/baseline "$wt/dist"
+          echo "RENDERER_REVERT=True candidate=$candidate restored=$(git -C "$wt" rev-parse HEAD) byte_identical=True"
 
       - name: Verify isolated blood-web Tier 0 homepage, /404, and legal routes
         run: |
