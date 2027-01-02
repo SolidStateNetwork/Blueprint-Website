@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2027 SolidStateNetwork
 
-namespace renderer_trial
+namespace site
 
-pub fn add_not_found(mut builder: web.build.Site, css_href: str) {
+pub fn add_not_found(mut builder: web.build.Site, css_href: str, cfg: Config) {
     let title: str = "Seite nicht gefunden"
     let description: str = "Die angeforderte Adresse existiert nicht oder wurde verschoben."
-    pilot_add_page(mut builder, PilotPage {
+    pilot_add_page(mut builder, cfg, PilotPage {
         route: "/404.html",
         canonical_path: "/404",
         title: title.clone(),
@@ -18,7 +18,7 @@ pub fn add_not_found(mut builder: web.build.Site, css_href: str) {
             v.attr("class", "sr-only site-skip-link")
             v.text("Zum Hauptinhalt springen")
         }
-        pilot_header(mut v)
+        pilot_header(mut v, cfg)
         v.main(id: "main-content", class: "site-main") { v =>
             v.section(class: "site-container-narrow site-not-found") { v =>
                 v.p(class: "site-eyebrow") { v => v.text("404") }
@@ -29,6 +29,6 @@ pub fn add_not_found(mut builder: web.build.Site, css_href: str) {
                 }
             }
         }
-        pilot_footer(mut v)
+        pilot_footer(mut v, cfg)
     }
 }

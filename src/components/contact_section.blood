@@ -3,17 +3,21 @@
 
 namespace site
 
-/// Writes the DSGVO-friendly contact section into `b` using zero-JS HTML semantics.
-pub fn write_contact_section(mut b: html.Buffer, config: Config, id: str) {
-    let du = is_informal(config)
-    let has_form = !config.formEndpoint.trim().is_empty()
-    let lead = if has_form {
+priv fn contact_lead(du: bool, has_form: bool) -> str {
+    if has_form {
         if du { "Sende uns dein Anliegen über das Formular oder kontaktiere uns direkt per E-Mail." }
         else { "Senden Sie uns Ihr Anliegen über das Formular oder kontaktieren Sie uns direkt per E-Mail." }
     } else {
         if du { "Schreib uns direkt per E-Mail – ganz ohne Tracking oder externe Formulare." }
         else { "Schreiben Sie uns direkt per E-Mail – ganz ohne Tracking oder externe Formulare." }
     }
+}
+
+/// Writes the DSGVO-friendly contact section into `b` using zero-JS HTML semantics.
+pub fn write_contact_section(mut b: html.Buffer, config: Config, id: str) {
+    let du = is_informal(config)
+    let has_form = !config.formEndpoint.trim().is_empty()
+    let lead = contact_lead(du, has_form)
     let grid_cls = if has_form { "site-contact-grid site-contact-grid-with-form" } else { "site-contact-grid" }
     write_section(mut b, SectionOptions { id: id.clone(), surface: true, narrow: false }) { sec =>
         sec.element_with("div", { t => t.attr("class", grid_cls) }) { grid =>

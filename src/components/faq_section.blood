@@ -29,6 +29,33 @@ priv struct FaqPageLd {
     main_entity: Vec<FaqQuestionLd>
 }
 
+priv fn localized_faqs(locale: str, entries: Vec<FaqEntry>) -> Vec<FaqEntry> {
+    let filtered = Vec.new<FaqEntry>()
+    for item in entries {
+        if item.locale == locale {
+            filtered.push(item.clone())
+        }
+    }
+    filtered.sort_by { a, b_item =>
+        if a.order < b_item.order { .Less }
+        else if a.order > b_item.order { .Greater }
+        else { .Equal }
+    }
+    filtered
+}
+
+priv fn faq_schema(filtered: Vec<FaqEntry>) -> FaqPageLd {
+    let qa_nodes: Vec<FaqQuestionLd> = []
+    for item in filtered {
+        qa_nodes.push(FaqQuestionLd {
+            kind: "Question",
+            name: item.question.clone(),
+            accepted_answer: FaqAnswerLd { kind: "Answer", text: item.answer.clone() },
+        })
+    }
+    FaqPageLd { context: "https://schema.org", kind: "FAQPage", main_entity: qa_nodes }
+}
+
 /// Writes the accessible `<details>` FAQ accordion and optional `FAQPage` JSON-LD into `b`.
 pub fn write_faq_section(
     mut b: html.Buffer,
@@ -37,18 +64,8 @@ pub fn write_faq_section(
     entries: Vec<FaqEntry>,
     emit_json_ld: bool,
 ) {
-    let filtered = Vec.new<FaqEntry>()
-    for item in entries {
-        if item.locale == locale {
-            filtered.push(item.clone())
-        }
-    }
+    let filtered = localized_faqs(locale, entries)
     if filtered.is_empty() { return }
-    filtered.sort_by { a, b_item =>
-        if a.order < b_item.order { .Less }
-        else if a.order > b_item.order { .Greater }
-        else { .Equal }
-    }
     let heading = if locale == "en-US" { "Frequently Asked Questions" } else { "Häufige Fragen" }
     write_section(mut b, SectionOptions { id: id.clone(), surface: false, narrow: false }) { sec =>
         sec.element_with("div", { t => t.attr("class", "site-faq-wrap") }) { wrap =>
@@ -66,15 +83,7 @@ pub fn write_faq_section(
             }
         }
         if emit_json_ld {
-            let qa_nodes: Vec<FaqQuestionLd> = []
-            for item in filtered {
-                qa_nodes.push(FaqQuestionLd {
-                    kind: "Question",
-                    name: item.question.clone(),
-                    accepted_answer: FaqAnswerLd { kind: "Answer", text: item.answer.clone() },
-                })
-            }
-            let ld = FaqPageLd { context: "https://schema.org", kind: "FAQPage", main_entity: qa_nodes }
+            let ld = faq_schema(filtered)
             sec.json_script("application/ld+json", ld)
         }
     }

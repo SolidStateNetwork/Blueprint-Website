@@ -91,9 +91,9 @@ priv fn build_candidate(out_dir: str) -> u64 needs { std.sys.Fs } fails { std.sy
     let css_href = builder.add_asset("site.css", source)?
     builder.add_raw("favicon.svg", build_favicon_svg(cfg))
     builder.add_raw("_headers", "${headers}\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n")
-    renderer_trial.add_not_found(mut builder, css_href)
-    renderer_trial.add_legal_pages(mut builder, css_href)
-    renderer_trial.add_home(mut builder, css_href)
+    add_not_found(mut builder, css_href, cfg)
+    add_legal_pages(mut builder, css_href, cfg)
+    add_home(mut builder, css_href, cfg, default_faqs())
     let report = builder.build()?
     std.sys.Fs.remove(source)?
     if !report.warnings.is_empty() {

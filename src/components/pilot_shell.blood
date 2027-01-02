@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2027 SolidStateNetwork
 
-namespace renderer_trial
+namespace site
 
 pub struct PilotPage {
     pub route: str
@@ -51,18 +51,23 @@ priv fn menu_icon(mut v: web.View<()>, close: bool) {
     }
 }
 
-pub fn pilot_add_page(mut builder: web.build.Site, page: PilotPage, body: (mut web.View<()>) -> ()) {
+pub fn pilot_add_page(mut builder: web.build.Site, cfg: Config, page: PilotPage, body: (mut web.View<()>) -> ()) {
     let canonical = builder.canonical(page.canonical_path)
-    let full_title = if page.title == "[Firmenname]" { page.title.clone() } else { "${page.title} | [Firmenname]" }
+    let full_title = if page.title == cfg.brandName { page.title.clone() } else { "${page.title} | ${cfg.brandName}" }
     let description_tag = web.Head.Tag { kind: "meta", attrs: [("name", "description"), ("content", page.description.clone())] }
     let og_type_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:type"), ("content", "website")] }
-    let og_site_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:site_name"), ("content", "[Firmenname]")] }
+    let og_site_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:site_name"), ("content", cfg.brandName.clone())] }
     let og_title_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:title"), ("content", full_title.clone())] }
     let og_description_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:description"), ("content", page.description.clone())] }
     let og_url_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:url"), ("content", canonical.clone())] }
-    let twitter_card_tag = web.Head.Tag { kind: "meta", attrs: [("name", "twitter:card"), ("content", "summary")] }
-    let locale_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:locale"), ("content", "de_DE")] }
+    let twitter_card_tag = web.Head.Tag { kind: "meta", attrs: [("name", "twitter:card"), ("content", if cfg.ogImage.is_empty() { "summary" } else { "summary_large_image" })] }
+    let locale_tag = web.Head.Tag { kind: "meta", attrs: [("property", "og:locale"), ("content", build_og_locale(cfg.locale))] }
     let more: Vec<web.Head.Tag> = [description_tag, og_type_tag, og_site_tag, og_title_tag, og_description_tag, og_url_tag, twitter_card_tag, locale_tag]
+    if !cfg.ogImage.is_empty() {
+        let image = safe_url(join_url(cfg.domain, cfg.ogImage))
+        more.push(web.Head.Tag { kind: "meta", attrs: [("property", "og:image"), ("content", image.clone())] })
+        more.push(web.Head.Tag { kind: "meta", attrs: [("name", "twitter:image"), ("content", image)] })
+    }
     if page.noindex {
         more.push(web.Head.Tag { kind: "meta", attrs: [("name", "robots"), ("content", "noindex, follow")] })
     }
@@ -70,7 +75,7 @@ pub fn pilot_add_page(mut builder: web.build.Site, page: PilotPage, body: (mut w
         more.push(tag.clone())
     }
     let head = web.Head {
-        lang: "de",
+        lang: if cfg.locale.len() >= 2 { cfg.locale[0..2].clone() } else { "de" },
         title: full_title.clone(),
         description: "",
         canonical,
@@ -84,8 +89,7 @@ pub fn pilot_add_page(mut builder: web.build.Site, page: PilotPage, body: (mut w
     builder.add_page(page.route, head, web.build.PageOptions { in_sitemap: !page.noindex }, body)
 }
 
-pub fn pilot_header(mut v: web.View<()>) {
-    let links: [(str, str); 3] = [("/#leistungen", "Leistungen"), ("/#ueber-uns", "Über uns"), ("/#kontakt", "Kontakt")]
+pub fn pilot_header(mut v: web.View<()>, cfg: Config) {
     v.header { v =>
         v.attr("class", "site-header")
         v.div { v =>
@@ -95,15 +99,15 @@ pub fn pilot_header(mut v: web.View<()>) {
                 v.span { v =>
                     v.attr("class", "site-brand-mark")
                     v.attr("aria-hidden", "true")
-                    v.text("FM")
+                    v.text(cfg.brandMark)
                 }
-                v.span { v => v.text("[Firmenname]") }
+                v.span { v => v.text(cfg.brandName.clone()) }
             }
             v.nav(class: "site-nav-desktop", label: "Hauptnavigation") { v =>
-                for (href, label) in links {
-                    v.link(href, class: "site-nav-link") { v => v.text(label) }
+                for item in cfg.navigation {
+                    v.link(safe_url(item.href), class: "site-nav-link") { v => v.text(item.label) }
                 }
-                v.link("/#kontakt", class: "site-btn-primary") { v => v.text("Kontakt aufnehmen") }
+                v.link(safe_url(cfg.ctaHref), class: "site-btn-primary") { v => v.text(cfg.ctaLabel) }
             }
             v.details(class: "site-nav-mobile") { v =>
                 v.attr("data-mobile-nav", "")
@@ -113,11 +117,11 @@ pub fn pilot_header(mut v: web.View<()>) {
                 }
                 v.nav(class: "site-nav-drawer", label: "Mobile Navigation") { v =>
                     v.ul { v =>
-                        for (href, label) in links {
-                            v.li { v => v.link(href) { v => v.text(label) } }
+                        for item in cfg.navigation {
+                            v.li { v => v.link(safe_url(item.href)) { v => v.text(item.label) } }
                         }
                         v.li(class: "site-nav-drawer-cta") { v =>
-                            v.link("/#kontakt", class: "site-btn-primary") { v => v.text("Kontakt aufnehmen") }
+                            v.link(safe_url(cfg.ctaHref), class: "site-btn-primary") { v => v.text(cfg.ctaLabel) }
                         }
                     }
                 }
@@ -126,10 +130,10 @@ pub fn pilot_header(mut v: web.View<()>) {
     }
 }
 
-pub fn pilot_footer(mut v: web.View<()>) {
+pub fn pilot_footer(mut v: web.View<()>, cfg: Config) {
     v.footer(class: "site-footer") { v =>
         v.div(class: "site-container site-footer-inner") { v =>
-            v.p { v => v.text("© 2026 [Firmenname].") }
+            v.p { v => v.text("© 2026 ${cfg.brandName}.") }
             v.nav(class: "site-footer-nav", label: "Rechtliche Hinweise") { v =>
                 v.link("/impressum") { v => v.text("Impressum") }
                 v.link("/datenschutz") { v => v.text("Datenschutz") }

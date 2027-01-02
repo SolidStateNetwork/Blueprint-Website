@@ -1,20 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2027 SolidStateNetwork
 
-namespace renderer_trial
+namespace site
 
-priv struct LegalData {
-    pub company: str
-    pub street: str
-    pub city: str
-    pub country: str
-    pub representative: str
-    pub phone: str
-    pub vat_id: str
-    pub email: str
-}
-
-priv fn write_legal_block(mut v: web.View<()>, heading: str, body: (mut web.View<()>) -> ()) {
+priv fn pilot_legal_block(mut v: web.View<()>, heading: str, body: (mut web.View<()>) -> ()) {
     v.div { v =>
         v.h2 { v => v.text(heading) }
         v.p { v => body(mut v) }
@@ -39,22 +28,9 @@ priv fn legal_callout(mut v: web.View<()>, ok: bool, heading: str, message: str)
     }
 }
 
-priv fn legal_data() -> LegalData {
-    LegalData {
-        company: "[Firmenname]",
-        street: "[Straße und Hausnummer]",
-        city: "[PLZ Ort]",
-        country: "Deutschland",
-        representative: "[Vertretungsberechtigte Person]",
-        phone: "[Telefonnummer]",
-        vat_id: "[USt-IdNr. optional]",
-        email: "kontakt@example.com",
-    }
-}
-
-pub fn add_legal_pages(mut builder: web.build.Site, css_href: str) {
-    let data = legal_data()
-    pilot_add_page(mut builder, PilotPage {
+pub fn add_legal_pages(mut builder: web.build.Site, css_href: str, cfg: Config) {
+    let data = cfg.legal.clone()
+    pilot_add_page(mut builder, cfg, PilotPage {
         route: "/impressum/index.html",
         canonical_path: "/impressum",
         title: "Impressum",
@@ -66,38 +42,38 @@ pub fn add_legal_pages(mut builder: web.build.Site, css_href: str) {
             v.attr("class", "sr-only site-skip-link")
             v.text("Zum Hauptinhalt springen")
         }
-        pilot_header(mut v)
+        pilot_header(mut v, cfg)
         v.main(id: "main-content", class: "site-main") { v =>
             v.tag("article") { v =>
                 v.attr("class", "site-container-narrow site-legal")
                 v.h1 { v => v.text("Impressum") }
                 legal_callout(mut v, false, "Vorlage gemäß § 5 DDG", "Bitte alle Platzhalter vor dem Go-Live mit den echten Kundendaten ersetzen.")
                 v.section(class: "site-legal-list") { v =>
-                    write_legal_block(mut v, "Angaben gemäß § 5 DDG") { p =>
-                        p.text(data.company)
+                    pilot_legal_block(mut v, "Angaben gemäß § 5 DDG") { p =>
+                        p.text(data.companyName)
                         p.tag("br") { _p => }
                         p.text(data.street)
                         p.tag("br") { _p => }
-                        p.text(data.city)
+                        p.text(data.postalCodeAndCity)
                         p.tag("br") { _p => }
                         p.text(data.country)
                     }
-                    write_legal_block(mut v, "Vertreten durch") { p => p.text(data.representative) }
-                    write_legal_block(mut v, "Kontakt") { p =>
+                    pilot_legal_block(mut v, "Vertreten durch") { p => p.text(data.representative) }
+                    pilot_legal_block(mut v, "Kontakt") { p =>
                         p.text("Telefon: ${data.phone}")
                         p.tag("br") { _p => }
                         p.text("E-Mail: ")
-                        p.link("mailto:kontakt@example.com") { p => p.text(data.email) }
+                        p.link(safe_url("mailto:${cfg.contactEmail}")) { p => p.text(cfg.contactEmail) }
                     }
-                    write_legal_block(mut v, "Umsatzsteuer-ID") { p =>
-                        p.text("Umsatzsteuer-Identifikationsnummer gemäß § 27 a Umsatzsteuergesetz: ${data.vat_id}")
+                    pilot_legal_block(mut v, "Umsatzsteuer-ID") { p =>
+                        p.text("Umsatzsteuer-Identifikationsnummer gemäß § 27 a Umsatzsteuergesetz: ${data.vatId}")
                     }
                 }
             }
         }
-        pilot_footer(mut v)
+        pilot_footer(mut v, cfg)
     }
-    pilot_add_page(mut builder, PilotPage {
+    pilot_add_page(mut builder, cfg, PilotPage {
         route: "/datenschutz/index.html",
         canonical_path: "/datenschutz",
         title: "Datenschutz",
@@ -109,31 +85,31 @@ pub fn add_legal_pages(mut builder: web.build.Site, css_href: str) {
             v.attr("class", "sr-only site-skip-link")
             v.text("Zum Hauptinhalt springen")
         }
-        pilot_header(mut v)
+        pilot_header(mut v, cfg)
         v.main(id: "main-content", class: "site-main") { v =>
             v.tag("article") { v =>
                 v.attr("class", "site-container-narrow site-legal")
                 v.h1 { v => v.text("Datenschutzerklärung") }
                 legal_callout(mut v, true, "Standard ohne Tracking", "DSGVO-Grundgerüst für statische Websites ohne Tracking-Cookies und ohne externe Font-CDNs. Vor dem Go-Live juristisch prüfen und an die tatsächlichen Dienste anpassen.")
                 v.section(class: "site-legal-list") { v =>
-                    write_legal_block(mut v, "1. Verantwortliche Stelle") { p =>
-                        p.text("${data.company}, ${data.street}, ${data.city}, ${data.country}")
+                    pilot_legal_block(mut v, "1. Verantwortliche Stelle") { p =>
+                        p.text("${data.companyName}, ${data.street}, ${data.postalCodeAndCity}, ${data.country}")
                         p.tag("br") { _p => }
                         p.text("E-Mail: ")
-                        p.link("mailto:kontakt@example.com") { p => p.text(data.email) }
+                        p.link(safe_url("mailto:${cfg.contactEmail}")) { p => p.text(cfg.contactEmail) }
                     }
-                    write_legal_block(mut v, "2. Hosting und Server-Logfiles") { p =>
+                    pilot_legal_block(mut v, "2. Hosting und Server-Logfiles") { p =>
                         p.text("Diese Website wird als rein statische Anwendung ausgeliefert. Beim Aufruf speichert der Webserver technisch notwendige Zugriffsdaten (z. B. Zeitpunkt, abgerufene Datei, Statuscode) zur Sicherstellung von Betrieb und IT-Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).")
                     }
-                    write_legal_block(mut v, "3. Schriftarten und Cookies") { p =>
+                    pilot_legal_block(mut v, "3. Schriftarten und Cookies") { p =>
                         p.text("Alle Schriftarten sind lokal auf diesem Server eingebunden (Self-Hosting). Es findet keine Verbindung zu Google Fonts oder anderen externen Schrift-CDNs statt. Im Standardzustand setzt diese Website keine Analyse- oder Marketing-Cookies.")
                     }
-                    write_legal_block(mut v, "4. Ihre Rechte") { p =>
+                    pilot_legal_block(mut v, "4. Ihre Rechte") { p =>
                         p.text("Sie haben jederzeit das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde.")
                     }
                 }
             }
         }
-        pilot_footer(mut v)
+        pilot_footer(mut v, cfg)
     }
 }

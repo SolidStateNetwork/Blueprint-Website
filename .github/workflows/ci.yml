@@ -83,7 +83,8 @@ jobs:
       - name: Restore the previous renderer for the full gate suite
         if: matrix.renderer == 'restored'
         run: |
-          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          candidate=$(git log -1 --format=%H -- src)
+          git -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" de95ddbcfc00e5de3383f0176cb3be322799c1c1
           git diff --exit-code 8314427 HEAD -- src package.lock workspace.blood
           echo "FULL_REVERT_HEAD=$(git rev-parse HEAD)"
 
@@ -99,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           base=8314427786170b9640e7c75de569a1ccc40ad83d
-          candidate=de95ddbcfc00e5de3383f0176cb3be322799c1c1
+          candidate=$(git log -1 --format=%H -- src)
 
           wt="$RUNNER_TEMP/m3-revert"
           mkdir -p test-results
@@ -117,12 +118,12 @@ jobs:
             exit 0
           fi
           git diff --exit-code "$candidate" HEAD -- src package.lock workspace.blood
-          git diff --exit-code "$base" "$candidate^" -- src package.lock workspace.blood
+          git diff --exit-code de95ddbcfc00e5de3383f0176cb3be322799c1c1 "$candidate^" -- src package.lock workspace.blood
           git -C "$wt" checkout --detach "$candidate"
           grep -F 'web.build.Site.new' "$wt/src/main.blood"
           test -s dist/assets/site.*.css
           ! cmp -s dist/index.html test-results/baseline/index.html || exit 1
-          git -C "$wt" -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate"
+          git -C "$wt" -c user.name=Rehearsal -c user.email=rehearsal@localhost revert --no-edit "$candidate" de95ddbcfc00e5de3383f0176cb3be322799c1c1
           git -C "$wt" diff --exit-code "$base" -- src package.lock workspace.blood
           (cd "$wt" && mv dist "$RUNNER_TEMP/first-build" && blood pkg fetch && blood check --all-errors && blood lint && blood run site.main)
           manifest "$wt/dist" > test-results/restored.sha256

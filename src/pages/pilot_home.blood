@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2027 SolidStateNetwork
 
-namespace renderer_trial
+namespace site
 
 priv fn faq_chevron(mut v: web.View<()>) {
     v.cls("svg", "site-faq-chevron") { v =>
@@ -16,27 +16,23 @@ priv fn faq_chevron(mut v: web.View<()>) {
     }
 }
 
-priv fn home_faq(mut v: web.View<()>) {
+priv fn home_faq(mut v: web.View<()>, entries: Vec<FaqEntry>, locale: str) {
+    if entries.is_empty() { return }
     v.section { v =>
         v.attr("id", "faq")
         v.attr("class", "site-section")
         v.div(class: "site-container") { v =>
             v.div(class: "site-faq-wrap") { v =>
-                v.h2(class: "text-fluid-section") { v => v.text("Häufige Fragen") }
+                v.h2(class: "text-fluid-section") { v => v.text(if locale == "en-US" { "Frequently Asked Questions" } else { "Häufige Fragen" }) }
                 v.div(class: "site-faq-list") { v =>
-                    v.details(class: "site-faq-item") { v =>
-                        v.summary(class: "site-faq-summary") { v =>
-                            v.span { v => v.text("Wie läuft die Zusammenarbeit typischerweise ab?") }
-                            faq_chevron(mut v)
+                    for item in entries {
+                        v.details(class: "site-faq-item") { v =>
+                            v.summary(class: "site-faq-summary") { v =>
+                                v.span { v => v.text(item.question) }
+                                faq_chevron(mut v)
+                            }
+                            v.p(class: "site-faq-answer") { v => v.text(item.answer) }
                         }
-                        v.p(class: "site-faq-answer") { v => v.text("[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte für Ihre Anfrage.") }
-                    }
-                    v.details(class: "site-faq-item") { v =>
-                        v.summary(class: "site-faq-summary") { v =>
-                            v.span { v => v.text("Welche Daten werden beim Besuch dieser Website verarbeitet?") }
-                            faq_chevron(mut v)
-                        }
-                        v.p(class: "site-faq-answer") { v => v.text("Diese Website wird rein statisch mit lokal eingebundenen Schriftarten und ohne Tracking-Cookies ausgeliefert. Details finden Sie in der Datenschutzerklärung.") }
                     }
                 }
             }
@@ -44,19 +40,19 @@ priv fn home_faq(mut v: web.View<()>) {
     }
 }
 
-priv fn home_sections(mut v: web.View<()>) {
+priv fn home_sections(mut v: web.View<()>, cfg: Config, entries: Vec<FaqEntry>) {
     v.section(class: "site-hero") { v =>
         v.div(class: "site-container") { v =>
             v.div(class: "site-hero-copy") { v =>
-                v.span(class: "site-badge") { v => v.text("[Firmenname]") }
-                v.h1(class: "text-fluid-hero site-hero-title") { v => v.text("Klare Lösungen für Ihre Kundinnen und Kunden.") }
+                v.span(class: "site-badge") { v => v.text(cfg.brandName) }
+                v.h1(class: "text-fluid-hero site-hero-title") { v => v.text(cfg.tagline) }
                 v.p(class: "site-lead") { v =>
                     v.text("Ersetzen Sie diesen Einleitungstext nach dem Ausfüllen von ")
                     v.code { v => v.text("docs/BRIEF.md") }
                     v.text(" durch das konkrete Nutzenversprechen für Ihre Besucherinnen und Besucher.")
                 }
                 v.div(class: "site-actions") { v =>
-                    v.link("/#kontakt", class: "site-btn-primary") { v => v.text("Kontakt aufnehmen") }
+                    v.link(safe_url(cfg.ctaHref), class: "site-btn-primary") { v => v.text(cfg.ctaLabel) }
                     v.link("#leistungen", class: "site-btn-secondary") { v => v.text("Leistungen ansehen") }
                 }
             }
@@ -87,8 +83,8 @@ priv fn home_sections(mut v: web.View<()>) {
             }
         }
     }
-    home_faq(mut v)
-    home_contact(mut v)
+    home_faq(mut v, entries, cfg.locale)
+    home_contact(mut v, cfg)
 }
 
 priv fn home_card(mut v: web.View<()>, number: str, title: str, text: str) {
@@ -100,52 +96,72 @@ priv fn home_card(mut v: web.View<()>, number: str, title: str, text: str) {
     }
 }
 
-priv fn home_contact(mut v: web.View<()>) {
+priv fn home_contact(mut v: web.View<()>, cfg: Config) {
+    let du = is_informal(cfg)
+    let has_form = !cfg.formEndpoint.trim().is_empty()
+    let grid = if has_form { "site-contact-grid site-contact-grid-with-form" } else { "site-contact-grid" }
     v.section { v =>
         v.attr("id", "kontakt")
         v.attr("class", "site-section site-section-surface")
         v.div(class: "site-container") { v =>
-            v.div(class: "site-contact-grid") { v =>
+            v.div(class: grid) { v =>
                 v.div(class: "site-contact-info") { v =>
                     v.h2(class: "text-fluid-section") { v => v.text("Kontakt") }
-                    v.p(class: "site-card-text") { v => v.text("Schreiben Sie uns direkt per E-Mail – ganz ohne Tracking oder externe Formulare.") }
+                    v.p(class: "site-card-text") { v => v.text(contact_lead(du, has_form)) }
                     v.div { v =>
                         v.attr("data-contact-card", "")
                         v.attr("class", "site-contact-card")
                         v.p(class: "site-eyebrow-muted") { v => v.text("E-Mail") }
-                        v.p(class: "site-contact-value") { v => v.text("kontakt@example.com") }
+                        v.p(class: "site-contact-value") { v => v.text(cfg.contactEmail) }
+                        if sanitize_tel_href(cfg.legal.phone) is .Some(tel) {
+                            v.div(class: "site-contact-phone") { v =>
+                                v.p(class: "site-eyebrow-muted") { v => v.text("Telefon") }
+                                v.link(safe_url(tel), class: "site-contact-tel") { v => v.text(cfg.legal.phone) }
+                            }
+                        }
                         v.div(class: "site-actions") { v =>
-                            v.link("mailto:kontakt@example.com", class: "site-btn-primary") { v => v.text("E-Mail schreiben") }
+                            v.link(safe_url("mailto:${cfg.contactEmail}"), class: "site-btn-primary") { v => v.text("E-Mail schreiben") }
                             v.link("/datenschutz", class: "site-btn-secondary") { v => v.text("Datenschutzhinweise") }
                         }
                     }
+                }
+                if has_form {
+                    pilot_form(mut v, "kontakt", du, cfg.formEndpoint)
+                }
+                if !cfg.mapEmbedUrl.trim().is_empty() {
+                    consent_embed(mut v, cfg.mapEmbedProvider, cfg.mapEmbedUrl, "Standortkarte")
                 }
             }
         }
     }
 }
 
-pub fn add_home(mut builder: web.build.Site, css_href: str) {
-    let faq_json = "{\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"Wie läuft die Zusammenarbeit typischerweise ab?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"[Antwort vor Go-Live anpassen] Beschreiben Sie hier in zwei bis drei klaren Sätzen die ersten Schritte für Ihre Anfrage.\"}},{\"@type\":\"Question\",\"name\":\"Welche Daten werden beim Besuch dieser Website verarbeitet?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Diese Website wird rein statisch mit lokal eingebundenen Schriftarten und ohne Tracking-Cookies ausgeliefert. Details finden Sie in der Datenschutzerklärung.\"}}]}"
-    let schema_graph = "{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"Organization\",\"@id\":\"https://example.com/#organization\",\"name\":\"[Firmenname]\",\"url\":\"https://example.com\",\"email\":\"kontakt@example.com\"},{\"@type\":\"WebSite\",\"@id\":\"https://example.com/#website\",\"url\":\"https://example.com\",\"name\":\"[Firmenname]\",\"description\":\"Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.\",\"inLanguage\":\"de-DE\",\"publisher\":{\"@id\":\"https://example.com/#organization\"}}]}"
-    let site_ld_tag = web.Head.Tag { kind: "script", attrs: [("type", "application/ld+json")], body: schema_graph }
-    let faq_schema = "{\"@context\":\"https://schema.org\",${faq_json[1..]}"
-    let faq_ld_tag = web.Head.Tag { kind: "script", attrs: [("type", "application/ld+json")], body: faq_schema }
-    pilot_add_page(mut builder, PilotPage {
+priv fn ld_tag(encoded: str) -> web.Head.Tag {
+    let body = encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    web.Head.Tag { kind: "script", attrs: [("type", "application/ld+json")], body }
+}
+
+pub fn add_home(mut builder: web.build.Site, css_href: str, cfg: Config, faqs: Vec<FaqEntry>) {
+    let entries = localized_faqs(cfg.locale, faqs)
+    let tags: Vec<web.Head.Tag> = [ld_tag(std.json.encode(build_schema_graph(cfg, cfg.locale, [])))]
+    if !entries.is_empty() {
+        tags.push(ld_tag(std.json.encode(faq_schema(entries))))
+    }
+    pilot_add_page(mut builder, cfg, PilotPage {
         route: "/",
         canonical_path: "/",
-        title: "[Firmenname]",
-        description: "Offizielle Website von [Firmenname] – schnell, barrierefrei und DSGVO-konform.",
+        title: cfg.brandName.clone(),
+        description: cfg.defaultDescription.clone(),
         css_href: css_href.clone(),
         noindex: false,
-        more: [site_ld_tag, faq_ld_tag],
+        more: tags,
     }) { v =>
         v.link("#main-content") { v =>
             v.attr("class", "sr-only site-skip-link")
             v.text("Zum Hauptinhalt springen")
         }
-        pilot_header(mut v)
-        v.main(id: "main-content", class: "site-main") { v => home_sections(mut v) }
-        pilot_footer(mut v)
+        pilot_header(mut v, cfg)
+        v.main(id: "main-content", class: "site-main") { v => home_sections(mut v, cfg, entries) }
+        pilot_footer(mut v, cfg)
     }
 }
